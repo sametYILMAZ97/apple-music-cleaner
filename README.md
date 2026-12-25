@@ -45,3 +45,7 @@ Put a `deck-seed.json` next to `package.json` to sort songs into groups like "ne
 npm test
 npm run typecheck
 ```
+
+## License
+
+[MIT](LICENSE)

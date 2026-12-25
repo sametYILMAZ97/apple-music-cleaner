@@ -1,6 +1,7 @@
 {
   "name": "apple-music-cleaner",
   "private": true,
+  "license": "MIT",
   "description": "Swipe through your Apple Music library on a Mac: keep a song or remove it.",
   "type": "module",
   "engines": {
