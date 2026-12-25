@@ -70,15 +70,16 @@ const LIMIT = 200
 const GROUPS: DeckGroup[] = ['new', 'check', 'other', 'trusted', 'reviewed', 'kept']
 const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
 
-type Deps = { store: Store; bridge: MusicBridge; seed: SeedSong[]; clips: ReturnType<typeof createClips>; files: Map<string, { type: string; body: Buffer }>; backupRoot: string; phonePort: number; phoneAddress?: () => string | undefined }
+type Deps = { store: Store; bridge: MusicBridge; seed: SeedSong[]; clips: ReturnType<typeof createClips>; files: Map<string, { type: string; body: Buffer }>; backupRoot: string; phonePort: number; phoneAddress?: () => string | undefined; recheckMs?: number }
 
-export function createApp({ store, bridge, seed, clips, files, backupRoot, phonePort, phoneAddress }: Deps) {
+export function createApp({ store, bridge, seed, clips, files, backupRoot, phonePort, phoneAddress, recheckMs = 5 * 60_000 }: Deps) {
   let library = indexLibrary(store.songs(), seed)
   let problem: string | null = null
   let smaller: HomeView['smaller'] = null
   let playing = new AbortController()
   let running = false
   let stopping = false
+  let recheck: NodeJS.Timeout | undefined
   store.markInterrupted()
   const phone = createPhone(handler('phone'), phonePort, phoneAddress)
 
@@ -175,14 +176,26 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
     return { ...store.report(id), stopping: stopping && running }
   }
 
+  /**
+   * iCloud can put deleted songs back a few minutes later. Reading again shows them in the review list. It deletes nothing.
+   * shortcut: one look only, a song that returns later is seen at the next start. Look more often if that happens.
+   */
+  function recheckLater() {
+    clearTimeout(recheck)
+    recheck = setTimeout(() => (running ? recheckLater() : refresh().catch(console.error)), recheckMs).unref()
+  }
+
   /** Runs in the background, so closing the browser tab does not stop it. */
   function startRun(id: number): RunView {
     running = true
     stopping = false
     playing.abort()
     runBatch(id, { store, bridge, backupRoot, stopped: () => stopping })
-      // A finished deletion explains why the library is smaller.
-      .then((report) => refresh(!report.dry && report.status === 'done' && !report.problem))
+      .then((report) => {
+        if (!report.dry && report.items.some((i) => i.state === 'deleted')) recheckLater()
+        // A finished deletion explains why the library is smaller.
+        return refresh(!report.dry && report.status === 'done' && !report.problem)
+      })
       .catch(console.error)
       .finally(() => (running = false))
     return runView(id)

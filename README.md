@@ -34,7 +34,7 @@ npm start -- --fake
 
 Music is controlled through AppleScript. Your decisions and backups stay in the `data` folder on your Mac. To find previews, song titles and artists are sent to Apple's iTunes Search API.
 
-iCloud can bring back a deleted song a few minutes later. It then shows up in the review list again.
+iCloud can bring back a deleted song a few minutes later. The app looks again 5 minutes after a deletion and at every start, and puts the song back in the review list.
 
 ## Optional song list
 

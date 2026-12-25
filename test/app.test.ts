@@ -15,9 +15,9 @@ const songs: Song[] = Array.from({ length: 10 }, (_, i) => ({
 }))
 const noClips = { want() {}, get: async () => undefined }
 
-async function start(t: TestContext, path = ':memory:', bridge = new FakeBridge(songs)) {
+async function start(t: TestContext, path = ':memory:', bridge = new FakeBridge(songs), recheckMs?: number) {
   const store = openStore(path)
-  const app = createApp({ store, bridge, seed: [], clips: noClips, files: new Map(), backupRoot: `${path}-backups`, phonePort: 0, phoneAddress: () => '127.0.0.1' })
+  const app = createApp({ store, bridge, seed: [], clips: noClips, files: new Map(), backupRoot: `${path}-backups`, phonePort: 0, phoneAddress: () => '127.0.0.1', recheckMs })
   await app.refresh()
   const server = createServer(app.handle).listen(0, '127.0.0.1')
   await new Promise((r) => server.once('listening', r))
@@ -187,6 +187,55 @@ test('real deletion needs the switch, and an open deletion blocks a new one', as
   const { body } = await call<HomeView>('home')
   assert.deepEqual([body.songs, body.marked, body.deletion], [8, 0, null])
   assert.equal((await call('run/continue', {})).status, 404)
+})
+
+test('a deleted song that comes back later is found again, but not deleted by itself', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cleaner-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const { call, bridge } = await start(t, join(dir, 'app.db'), undefined, 60)
+  let reads = 0
+  const read = bridge.readLibrary.bind(bridge)
+  bridge.readLibrary = () => (reads++, read())
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  await call('session', { size: 3 })
+  await call('decide', { songId: 'S0', decision: 'remove' })
+
+  // A dry run deletes nothing, so there is nothing to look for.
+  await call('run', { songIds: ['S0'], real: false })
+  await finished(call)
+  await wait(20)
+  const afterDry = reads
+  await wait(150)
+  assert.equal(reads, afterDry)
+
+  await call('settings', { realDeletion: true })
+  await call('run', { songIds: ['S0'], real: true })
+  await finished(call)
+  bridge.songs.push({ ...songs[0], starred: false })
+  let home = (await call<HomeView>('home')).body
+  assert.deepEqual([home.marked, home.deleted], [0, 1])
+  await wait(200)
+  home = (await call<HomeView>('home')).body
+  assert.deepEqual([home.songs, home.marked, home.deleted, bridge.songs.length], [10, 1, 0, 10])
+
+  // It never reads in the middle of the next run.
+  await call('run', { songIds: ['S0'], real: true })
+  await finished(call)
+  await call('decide', { songId: 'S1', decision: 'remove' })
+  const find = bridge.find.bind(bridge)
+  let go = () => {}
+  const held = new Promise<void>((r) => (go = r))
+  bridge.find = async (id) => (await held, find(id))
+  await call('run', { songIds: ['S1'], real: true })
+  await wait(20)
+  const during = reads
+  await wait(150)
+  assert.equal(reads, during)
+  go()
+  assert.equal((await finished(call)).status, 'done')
+  // Let the last check finish before the database closes.
+  await wait(150)
+  assert.equal(bridge.songs.length, 8)
 })
 
 test('a killed app shows the open deletion after a restart and does not continue by itself', async (t) => {

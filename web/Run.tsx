@@ -143,6 +143,9 @@ export function Run({ onExit }: { onExit: () => void }) {
           <dd>{run.countAfter === null ? '?' : run.dry ? run.countAfter - open.length : run.countAfter}</dd>
         </div>
       </dl>
+      {!run.dry && deleted.length > 0 && (
+        <p>iCloud can bring deleted songs back. Keep the app running: it looks again after 5 minutes and puts them back in your review list.</p>
+      )}
       <p>
         <span className="muted">Backup folder:</span> <span className="path">{run.backupDir ?? 'not saved'}</span>
       </p>
