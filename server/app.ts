@@ -11,6 +11,8 @@ export type Card = Song & { group: string; likedOn: SeedSong['likedOn'] | null; 
 export type SessionView = {
   total: number
   done: number
+  /** Removed in this session. The rest of `done` was kept. */
+  removed: number
   marked: number
   last: { songId: string; decision: string } | null
   queue: Card[]
@@ -28,6 +30,9 @@ export type HomeView = {
   checked: number
   kept: number
   marked: number
+  deleted: number
+  /** How long I need for one song. */
+  secondsPerSong: number
   session: { total: number; done: number } | null
   realDeletion: boolean
   /** The address with the secret token while phone mode is on. */
@@ -105,10 +110,10 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
   function session() {
     const saved = store.lastSession()
     if (!saved) return undefined
-    const { queue, done, lastRow } = replay(saved.songIds, saved.rows)
+    const { queue, done, removed, lastRow } = replay(saved.songIds, saved.rows)
     // A song can leave the library while the app is open.
     const songs = queue.flatMap((id) => library.byId.get(id) ?? [])
-    return { id: saved.id, songs, done, total: done + songs.length, lastRow }
+    return { id: saved.id, songs, done, removed, total: done + songs.length, lastRow }
   }
 
   /** Looks up previews before the cards are shown. */
@@ -145,6 +150,7 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
     return {
       total: s.total,
       done: s.done,
+      removed: s.removed,
       marked: marked().length,
       last: s.lastRow ? { songId: s.lastRow.songId, decision: s.lastRow.decision } : null,
       queue: s.songs.map((song) => ({
@@ -210,6 +216,8 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
       checked: [...verdicts.keys()].filter((id) => ['new', 'check', 'other'].includes(library.group(id))).length,
       kept: library.songs.filter((x) => verdicts.get(x.id) === 'keep').length,
       marked: marked().length,
+      deleted: store.deletedCount(),
+      secondsPerSong: store.swipeSeconds() ?? 8,
       session: s?.songs.length ? { total: s.total, done: s.done } : null,
       realDeletion: store.realDeletion(),
       phoneUrl: phone.url(),

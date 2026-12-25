@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { HomeView } from '../server/app.ts'
 import { renderSVG } from 'uqr'
 import { api, message, onChange, onPhone } from './api.ts'
+import { Icon } from './Icon.tsx'
 import { Ring } from './Ring.tsx'
 
 const GROUPS = [
@@ -13,6 +14,12 @@ const GROUPS = [
   ['reviewed', 'Reviewed earlier'],
   ['kept', 'Kept in this app'],
 ] as const
+
+/** Rounded, because it is an estimate. */
+const time = (seconds: number) => {
+  const min = Math.round(seconds / 60)
+  return min < 1 ? 'less than 1 min' : min < 90 ? `about ${min} min` : `about ${Math.round(min / 60)} h`
+}
 
 type Props = { onOpen: (filter?: object) => void; onReview: () => void; onRun: () => void; error: string }
 
@@ -37,6 +44,12 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
     return onChange(() => load('home'))
   }, [])
 
+  // The message is above the button I clicked, so bring it into view.
+  const alertBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (error) alertBox.current?.scrollIntoView({ block: 'center' })
+  }, [error])
+
   if (!home) return <main className="home">{problem ? <p role="alert">{problem}</p> : <p>Loading…</p>}</main>
 
   function start(e: FormEvent<HTMLFormElement>) {
@@ -48,18 +61,51 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
   const count = (group: string) => (group === 'kept' ? home.kept : (home.left[group] ?? 0))
   const first = count('new') + count('check') + count('other')
   const alert = error || problem || home.problem
+  // First start, before Music was read once.
+  if (!home.songs) {
+    return (
+      <main className="home">
+        <h1>Keep or remove</h1>
+        <section className="empty">
+          <Icon name="music" />
+          <h2>No songs yet</h2>
+          <p role="alert">{alert || 'Your Music library is still being read.'}</p>
+          {onPhone ? (
+            <p className="muted">Check the app on your Mac.</p>
+          ) : (
+            <button className="primary" onClick={() => load('refresh', {})} disabled={busy}>
+              {busy ? 'Reading…' : 'Read the library again'}
+            </button>
+          )}
+        </section>
+      </main>
+    )
+  }
+
 
   return (
     <main className="home">
       <h1>Keep or remove</h1>
       <Ring value={home.checked} max={home.checked + first} label="Songs checked">
-        <b>{first}</b>
-        <span>{first === 1 ? 'song' : 'songs'} to check first</span>
-        <span className="muted">{home.checked} checked</span>
+        {first > 0 ? (
+          <>
+            <b>{first}</b>
+            <span>{first === 1 ? 'song' : 'songs'} to check first</span>
+            <span className="muted">{time(first * home.secondsPerSong)} left</span>
+          </>
+        ) : (
+          <>
+            <b>
+              <Icon name="keep" />
+            </b>
+            <span>All checked</span>
+            <span className="muted">{home.checked} songs</span>
+          </>
+        )}
       </Ring>
       <dl className="stats">
         <div>
-          <dt>In the library</dt>
+          <dt>Library</dt>
           <dd>{home.songs}</dd>
         </div>
         <div className="kept">
@@ -70,12 +116,16 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
           <dt>Marked</dt>
           <dd>{home.marked}</dd>
         </div>
+        <div>
+          <dt>Deleted</dt>
+          <dd>{home.deleted}</dd>
+        </div>
       </dl>
 
       {alert && (
-        <div className="notice" role="alert">
+        <div className="notice" role="alert" ref={alertBox}>
           <p>{alert}</p>
-          {!onPhone && (
+          {!onPhone && home.problem && (
             <button onClick={() => load('refresh', {})} disabled={busy}>
               Read the library again
             </button>

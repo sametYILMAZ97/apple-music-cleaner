@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { Component, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { SessionView } from '../server/app.ts'
 import { api, message } from './api.ts'
@@ -7,6 +7,27 @@ import { Home } from './Home.tsx'
 import { Review } from './Review.tsx'
 import { Run } from './Run.tsx'
 import { unlock } from './sound.ts'
+
+/** Without this, one bug on a screen leaves an empty page. */
+class Crash extends Component<{ children: ReactNode }> {
+  state = { error: null as unknown }
+  static getDerivedStateFromError = (error: unknown) => ({ error })
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <main className="home">
+        <section className="empty" role="alert">
+          <h1>This page has a problem</h1>
+          <p>Your decisions are saved. If a deletion is running, it continues.</p>
+          <p className="muted">{message(this.state.error)}</p>
+          <button className="primary" onClick={() => location.reload()}>
+            Load the page again
+          </button>
+        </section>
+      </main>
+    )
+  }
+}
 
 function App() {
   const [session, setSession] = useState<SessionView | null>(null)
@@ -42,4 +63,8 @@ function App() {
   return <Home onOpen={open} onReview={review} onRun={() => setScreen('run')} error={error} />
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  <Crash>
+    <App />
+  </Crash>,
+)

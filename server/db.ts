@@ -158,6 +158,28 @@ export function openStore(path: string) {
     markInterrupted: () =>
       db.prepare("UPDATE batches SET status = 'stopped', problem = 'The app closed during the run.' WHERE status = 'running'").run(),
 
+    /** Songs deleted for real. A song that came back does not count. */
+    deletedCount: () =>
+      db
+        .prepare(
+          `SELECT count(DISTINCT i.song_id) AS n FROM batch_items i JOIN batches b ON b.id = i.batch_id
+           WHERE b.dry_run = 0 AND i.state = 'deleted' AND i.song_id NOT IN (SELECT id FROM songs)`,
+        )
+        .get()!.n as number,
+
+    /** Seconds between two swipes of the same session. The median, so a break does not count. */
+    swipeSeconds(): number | undefined {
+      const gaps = db
+        .prepare(
+          `SELECT gap FROM (
+             SELECT (julianday(d.at) - julianday(lag(d.at) OVER (PARTITION BY d.session_id ORDER BY d.id))) * 86400 AS gap
+             FROM decisions d JOIN sessions s ON s.id = d.session_id WHERE d.decision <> 'undo' AND s.song_ids <> '[]'
+           ) WHERE gap IS NOT NULL ORDER BY gap`,
+        )
+        .all()
+      return gaps.length < 10 ? undefined : (gaps[Math.floor(gaps.length / 2)].gap as number)
+    },
+
     realDeletion: () => db.prepare("SELECT value FROM settings WHERE key = 'realDeletion'").get()?.value === 'on',
     setRealDeletion: (on: boolean) => db.prepare("INSERT OR REPLACE INTO settings VALUES ('realDeletion', ?)").run(on ? 'on' : 'off'),
 

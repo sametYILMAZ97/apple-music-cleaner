@@ -81,6 +81,39 @@ test('only the top card can be decided, and decided songs do not come back', asy
   assert.equal(queue((await call('session', { group: 'kept' })).body), 'S0')
 })
 
+test('statistics: kept and removed in the session, deleted songs, and the usual time for one song', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cleaner-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const path = join(dir, 'app.db')
+  const store = openStore(path)
+  const real = store.createBatch([{ ...songs[0], id: 'GONE' }, songs[1]], false)
+  const dry = store.createBatch([{ ...songs[0], id: 'DRY' }], true)
+  // S1 is back in the library, and a dry run deletes nothing.
+  for (const [id, song] of [[real, 'GONE'], [real, 'S1'], [dry, 'DRY']] as const) store.setItem(id, song, 'deleted', null)
+  store.updateBatch(real, { status: 'done' })
+  store.close()
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+  const { call } = await start(t, path)
+  let { body: home } = await call<HomeView>('home')
+  assert.deepEqual([home.deleted, home.secondsPerSong], [1, 8])
+
+  await call('session', { size: 10 })
+  for (let i = 0; i < 9; i++) {
+    await call('decide', { songId: `S${i}`, decision: i < 3 ? 'remove' : 'keep' })
+    // One long break must not change the estimate.
+    t.mock.timers.tick(i === 4 ? 3_600_000 : 5000)
+  }
+  await undo(call)
+  await call('decide', { songId: 'S8', decision: 'later' })
+  t.mock.timers.tick(5000)
+  await call('decide', { songId: 'S9', decision: 'keep' })
+  const { body } = await call('session')
+  assert.deepEqual([body.done, body.removed], [9, 3])
+  ;({ body: home } = await call<HomeView>('home'))
+  assert.equal(Math.round(home.secondsPerSong), 5)
+})
+
 test('a song that left the library disappears from the session', async (t) => {
   const { call, bridge, app } = await start(t)
   await call('session', { size: 3 })

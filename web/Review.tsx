@@ -76,7 +76,17 @@ export function Review({ onExit, onRun }: { onExit: () => void; onRun: () => voi
         <h1>Marked for deletion</h1>
       </header>
       {error && <p role="alert">{error}</p>}
-      {view && !rows.length && <p>No songs are marked. Swipe left on a song to mark it.</p>}
+      {!view && !error && <p>Loading…</p>}
+      {view && !rows.length && (
+        <section className="empty">
+          <Icon name="keep" />
+          <h2>Nothing to review</h2>
+          <p className="muted">Swipe left on a song to mark it. It then waits here.</p>
+          <button className="primary" onClick={onExit}>
+            Back to the start page
+          </button>
+        </section>
+      )}
       {rows.length > 0 && <p className="muted">Untick a song to keep it. {real ? 'Real deletion is on. I ask once more before deleting.' : 'This is only a dry run, nothing gets deleted.'}</p>}
 
       <ul className="songs">

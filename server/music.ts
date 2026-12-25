@@ -68,7 +68,11 @@ export function explain(stderr: string): MusicError {
       code,
     )
   }
-  return new MusicError(stderr.trim() || 'Music did not answer.', code)
+  // -600: not running. -609: it closed while I was talking to it.
+  if (code === -600 || code === -609) return new MusicError('Music is closed. Open it and try again.', code)
+  if (code === -1712) return new MusicError('Music did not answer in time. Check if it shows a dialog.', code)
+  // Without the path of my script.
+  return new MusicError(stderr.trim().replace(/^.*?execution error: (Error: )*/, '') || 'Music did not answer.', code)
 }
 
 /** Runs tasks one at a time. A task aborted while it waits never starts. */

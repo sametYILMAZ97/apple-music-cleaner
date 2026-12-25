@@ -66,5 +66,6 @@ export function replay(songIds: string[], rows: DecisionRow[]) {
   const last = new Map(valid.map((r) => [r.songId, r]))
   const open = songIds.filter((id) => !last.has(id))
   const later = valid.filter((r) => r.decision === 'later' && last.get(r.songId) === r).map((r) => r.songId)
-  return { queue: [...open, ...later], done: songIds.length - open.length - later.length, lastRow: valid.at(-1) }
+  const removed = [...last.values()].filter((r) => r.decision === 'remove').length
+  return { queue: [...open, ...later], removed, done: songIds.length - open.length - later.length, lastRow: valid.at(-1) }
 }

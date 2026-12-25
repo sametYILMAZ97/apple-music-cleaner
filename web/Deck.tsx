@@ -3,6 +3,7 @@ import type { Card as CardData, SessionView } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
 import { api, message, onChange, onPhone } from './api.ts'
 import { Icon } from './Icon.tsx'
+import { count } from './Review.tsx'
 import { SwipeCard, type Throw } from './SwipeCard.tsx'
 import * as sound from './sound.ts'
 
@@ -13,7 +14,7 @@ function advance(s: SessionView, decision: Decision): SessionView {
   const [card, ...rest] = s.queue
   const last = { songId: card.id, decision }
   if (decision === 'later') return { ...s, last, queue: [...rest, card] }
-  return { ...s, last, queue: rest, done: s.done + 1, marked: s.marked + (decision === 'remove' ? 1 : 0) }
+  return { ...s, last, queue: rest, done: s.done + 1, removed: s.removed + (decision === 'remove' ? 1 : 0), marked: s.marked + (decision === 'remove' ? 1 : 0) }
 }
 
 export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: () => void; onReview: () => void }) {
@@ -163,7 +164,21 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
         {!card && (
           <div className="finished">
             <h1>Session finished</h1>
-            <p>{session.marked} songs are marked for deletion. Nothing was deleted.</p>
+            <dl className="stats">
+              <div className="kept">
+                <dt>Kept</dt>
+                <dd>{session.done - session.removed}</dd>
+              </div>
+              <div className="marked">
+                <dt>Removed</dt>
+                <dd>{session.removed}</dd>
+              </div>
+            </dl>
+            <p>
+              {session.marked
+                ? `${count(session.marked)} marked for deletion in total. ${onPhone ? 'Review the list on your Mac.' : 'Nothing is deleted until you confirm.'}`
+                : 'No songs are marked for deletion.'}
+            </p>
             {!onPhone && session.marked > 0 && (
               <button className="primary" onClick={onReview}>
                 Review marked songs

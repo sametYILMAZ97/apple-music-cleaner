@@ -41,6 +41,12 @@ test('a denied permission says where to turn it on', () => {
   assert.match(err.message, /Automation/)
 })
 
+test('errors from Music are shown in plain words', () => {
+  assert.match(explain("x.js: execution error: Error: Error: Application isn't running. (-600)\n").message, /Open it/)
+  assert.equal(explain("/a/b/find-track.js: execution error: Error: Error: Can't get object. (-1728)\n").message, "Can't get object. (-1728)")
+  assert.equal(explain('').message, 'Music did not answer.')
+})
+
 test('the queue runs one task at a time, survives failures and skips aborted tasks', async () => {
   const enqueue = createQueue()
   const log: string[] = []
