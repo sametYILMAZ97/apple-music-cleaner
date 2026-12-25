@@ -137,7 +137,7 @@ export function openStore(path: string) {
       const { dry_run, ...rest } = b
       const items = db
         .prepare(
-          `SELECT i.song_id AS songId, i.title, i.artist, i.state, i.note, c.link FROM batch_items i
+          `SELECT i.song_id AS songId, i.title, i.artist, i.state, i.note, c.artwork_url AS artworkUrl, c.link FROM batch_items i
            LEFT JOIN clips c ON c.song_id = i.song_id WHERE i.batch_id = ? ORDER BY i.rowid`,
         )
         .all(id) as unknown as (ReportItem & { link: string | null })[]

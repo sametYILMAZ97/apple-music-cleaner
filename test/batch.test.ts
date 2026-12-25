@@ -30,10 +30,10 @@ function setup(t: TestContext) {
 
 test('the report lists exactly the marked songs, and nothing changes in Music', async (t) => {
   const { songs, bridge, store, backupRoot } = setup(t)
-  store.saveClip('S0', { status: 'match', previewUrl: null, artworkUrl: null, catalogId: 7, link: 'https://music.apple.com/x' })
+  store.saveClip('S0', { status: 'match', previewUrl: null, artworkUrl: 'cover', catalogId: 7, link: 'https://music.apple.com/x' })
   const report = await runBatch(songs.slice(0, 2), { store, bridge, backupRoot })
 
-  assert.deepEqual(report.items.map((i) => [i.songId, i.state]), [['S0', 'planned'], ['S1', 'planned']])
+  assert.deepEqual(report.items.map((i) => [i.songId, i.state, i.artworkUrl]), [['S0', 'planned', 'cover'], ['S1', 'planned', null]])
   assert.deepEqual([report.status, report.problem, report.countBefore, report.countAfter, report.withoutLink], ['done', null, 4, 4, 1])
   assert.deepEqual(bridge.songs, songs)
 

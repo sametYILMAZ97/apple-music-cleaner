@@ -6,7 +6,7 @@ import type { Library } from './deck.ts'
 import { sameArtist } from './match.ts'
 import { MusicError, type MusicBridge, type Song } from './music.ts'
 
-export type ReportItem = { songId: string; title: string; artist: string; state: 'planned' | 'unstarred' | 'deleted' | 'failed'; note: string | null }
+export type ReportItem = { songId: string; title: string; artist: string; state: 'planned' | 'unstarred' | 'deleted' | 'failed'; note: string | null; artworkUrl: string | null }
 export type Report = {
   dry: boolean
   status: 'running' | 'done' | 'stopped'

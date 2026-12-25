@@ -6,7 +6,8 @@ import { api, message } from './api.ts'
 import { Disc } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
-import { Button, Count, Notice, spring, Stat, Stats } from './ui.tsx'
+import { Pile, Shatter, Whole } from './Shatter.tsx'
+import { Button, calm, Count, Notice, spring, Stat, Stats } from './ui.tsx'
 
 type ListProps = { title: string; items: ReportItem[]; icon: 'keep' | 'remove' | 'undo' | 'later' }
 
@@ -86,6 +87,7 @@ export function Run({ onExit }: { onExit: () => void }) {
 
   if (run.status === 'running') {
     const current = open[0]
+    const last = deleted.at(-1)
     return (
       <main className="mx-auto grid max-w-md justify-items-center gap-5 px-5 pt-[max(2rem,env(safe-area-inset-top))] pb-8 text-center">
         <h1 className="text-2xl font-bold tracking-tight">{run.dry ? `Checking ${count(total)}…` : `Deleting ${count(total)}…`}</h1>
@@ -100,8 +102,13 @@ export function Run({ onExit }: { onExit: () => void }) {
                 <span className="text-sm font-medium">of {count(total)}</span>
               </Disc>
             </div>
-            {/* The song that goes now moves out to the left, like a card. */}
-            <div className="grid h-12 w-full items-center overflow-hidden" aria-hidden>
+            {/* The record of the song that goes now. It breaks when Music confirms. */}
+            <div className="relative size-24" aria-hidden>
+              {current && <Whole key={current.songId} id={current.songId} art={current.artworkUrl} />}
+              {last && !calm() && <Shatter key={`broken-${last.songId}`} id={last.songId} art={last.artworkUrl} delay={0} className="absolute inset-0" />}
+            </div>
+            {/* Its title moves out to the left, like a card. */}
+            <div className="grid w-full items-center overflow-hidden" aria-hidden>
               <AnimatePresence initial={false}>
                 {current && (
                   <motion.p
@@ -133,7 +140,7 @@ export function Run({ onExit }: { onExit: () => void }) {
   const stopped = run.status === 'stopped'
   const name = run.dry ? 'Dry run' : 'Deletion'
   return (
-    <main className="mx-auto grid max-w-2xl gap-6 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8">
+    <main className="mx-auto grid max-w-2xl gap-6 overflow-x-clip px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8">
       <header className="flex items-center gap-4">
         <Button kind="round" onClick={onExit} aria-label="Back">
           <Icon name="back" />
@@ -153,6 +160,7 @@ export function Run({ onExit }: { onExit: () => void }) {
         </Notice>
       )}
       {run.dry && <p>Nothing was deleted and no star was removed.</p>}
+      {!run.dry && deleted.length > 0 && <Pile songs={deleted} />}
       <Stats className="max-sm:grid-flow-row max-sm:grid-cols-2 max-sm:gap-y-5 max-sm:divide-x-0 max-sm:[&>div]:px-0">
         <Stat label={run.dry ? 'Would be deleted' : 'Deleted'} value={run.dry ? open.length : deleted.length} tone="remove" />
         <Stat label={run.dry ? 'Would be skipped' : 'Skipped'} value={failed.length} />

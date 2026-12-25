@@ -6,6 +6,7 @@ import { api, message, onChange, onPhone } from './api.ts'
 import { Disc } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
+import { Shatter } from './Shatter.tsx'
 import { SwipeCard, type Lean, type Throw } from './SwipeCard.tsx'
 import * as sound from './sound.ts'
 import { Bar, Button, calm, Count, Playing, Stat, Stats } from './ui.tsx'
@@ -49,6 +50,7 @@ const Key = ({ children }: { children: string }) => <kbd className="font-sans te
 export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: () => void; onReview: () => void }) {
   const [session, setSession] = useState(first)
   const [leaving, setLeaving] = useState<Leaving[]>([])
+  const [broken, setBroken] = useState<{ key: number; card: CardData }[]>([])
   const [returning, setReturning] = useState<Decision | null>(null)
   const [round, setRound] = useState(0)
   const [error, setError] = useState('')
@@ -113,7 +115,10 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     for (const d of ['remove', 'keep', 'later'] as const) lean[d].jump(d === decision && !calm() ? 1 : 0)
     animate(lean[decision], 0, { duration: 0.35, delay: 0.1 })
     setReturning(null)
-    setLeaving((l) => [...l, { key: nextKey.current++, card, decision, from }])
+    const key = nextKey.current++
+    setLeaving((l) => [...l, { key, card, decision, from }])
+    // At most three at once, so very fast swiping stays smooth.
+    if (decision === 'remove' && !calm()) setBroken((b) => [...b.slice(-2), { key, card }])
     if (decision === 'later') setRound((r) => r + 1)
     setSession(advance(session, decision))
     sync('decide', { songId: card.id, decision })
@@ -122,6 +127,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   function undo() {
     if (!session.last) return
     sound.stop()
+    setBroken([])
     const { decision } = session.last
     sync('undo', { songId: session.last.songId }, () => {
       quiet.current = false
@@ -224,6 +230,18 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
             pull={pull}
             onGone={() => setLeaving((list) => list.filter((x) => x !== l))}
           />
+        ))}
+        {/* The record slips out of the card to the left and breaks there. */}
+        {broken.map((b) => (
+          <motion.div
+            key={`broken-${b.key}`}
+            className="pointer-events-none absolute top-[7%] left-1/4 z-3 w-1/2 drop-shadow-xl drop-shadow-black/60"
+            initial={{ x: '20%', scale: 0.7, rotate: 40 }}
+            animate={{ x: '-32%', scale: 1, rotate: 0 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+          >
+            <Shatter id={b.card.id} art={b.card.clip?.artworkUrl} className="relative" onGone={() => setBroken((list) => list.filter((x) => x !== b))} />
+          </motion.div>
         ))}
         {!card && (
           <div className="grid h-full place-content-center justify-items-center gap-5 text-center">
