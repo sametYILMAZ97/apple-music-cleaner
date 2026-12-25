@@ -6,12 +6,14 @@ import { api, message, onChange, onPhone } from './api.ts'
 import { Disc } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
-import { Shatter } from './Shatter.tsx'
-import { SwipeCard, type Lean, type Throw } from './SwipeCard.tsx'
+import { LEAN, SwipeCard, type Lean, type Throw } from './SwipeCard.tsx'
 import * as sound from './sound.ts'
-import { Bar, Button, calm, Count, Playing, Stat, Stats } from './ui.tsx'
+import { Bar, Button, calm, Count, Playing, spring, Stat, Stats } from './ui.tsx'
+import { Shatter } from './Vinyl.tsx'
 
-type Leaving = { key: number; card: CardData; decision: Decision; from: Throw }
+type Leaving = { key: number; card: CardData; decision: Decision; from: Throw; turn: number }
+/** The place of the record when its card was removed. */
+type Broken = { key: number; card: CardData; left: number; top: number; size: number; turn: number; drift: number }
 
 /** What the server will answer, so the next card never waits for it. */
 function advance(s: SessionView, decision: Decision): SessionView {
@@ -50,12 +52,15 @@ const Key = ({ children }: { children: string }) => <kbd className="font-sans te
 export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: () => void; onReview: () => void }) {
   const [session, setSession] = useState(first)
   const [leaving, setLeaving] = useState<Leaving[]>([])
-  const [broken, setBroken] = useState<{ key: number; card: CardData }[]>([])
+  const [broken, setBroken] = useState<Broken[]>([])
   const [returning, setReturning] = useState<Decision | null>(null)
   const [round, setRound] = useState(0)
   const [error, setError] = useState('')
   const now = sound.useSound()
   const pull = useMotionValue(0)
+  const turn = useMotionValue(0)
+  const stage = useRef<HTMLDivElement>(null)
+  const record = useRef<HTMLDivElement>(null)
   const lean = { remove: useMotionValue(0), keep: useMotionValue(0), later: useMotionValue(0) }
   const requests = useRef<Promise<unknown>>(Promise.resolve())
   const waiting = useRef(0)
@@ -116,9 +121,26 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     animate(lean[decision], 0, { duration: 0.35, delay: 0.1 })
     setReturning(null)
     const key = nextKey.current++
-    setLeaving((l) => [...l, { key, card, decision, from }])
-    // At most three at once, so very fast swiping stays smooth.
-    if (decision === 'remove' && !calm()) setBroken((b) => [...b.slice(-2), { key, card }])
+    setLeaving((l) => [...l, { key, card, decision, from, turn: turn.get() }])
+    if (decision === 'remove' && !calm() && stage.current && record.current) {
+      const area = stage.current.getBoundingClientRect()
+      const box = record.current.getBoundingClientRect()
+      const size = record.current.offsetWidth
+      const piece: Broken = {
+        key,
+        card,
+        size,
+        left: box.x + box.width / 2 - area.x - size / 2,
+        top: box.y + box.height / 2 - area.y - size / 2,
+        // The card leans while it is dragged.
+        turn: turn.get() + from.x / LEAN,
+        // The pieces keep a part of the speed.
+        drift: Math.max(-260, Math.min(-50, from.vx * 0.12)),
+      }
+      // At most three at once, so very fast swiping stays smooth.
+      setBroken((b) => [...b.slice(-2), piece])
+    }
+    turn.jump(0)
     if (decision === 'later') setRound((r) => r + 1)
     setSession(advance(session, decision))
     sync('decide', { songId: card.id, decision })
@@ -180,6 +202,14 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
 
   const next = session.queue[1]
   const playing = now.playing && now.songId === card?.id
+  // Slow, so the artwork stays easy to see. When the music stops, the record turns back upright.
+  useEffect(() => {
+    if (calm()) return
+    const at = turn.get()
+    if (playing) return animate(turn, at + 360, { duration: 9, ease: 'linear', repeat: Infinity }).stop
+    return animate(turn, Math.round(at / 360) * 360, spring).stop
+  }, [playing, cardKey])
+
   const glow = card?.clip?.artworkUrl?.replace('600x600bb', '120x120bb')
   return (
     <main className="mx-auto flex h-dvh max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none [-webkit-touch-callout:none]">
@@ -214,33 +244,36 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
       <Bar value={session.done} max={session.total} label="Session progress" className="bg-white/15" />
 
       <motion.div
+        ref={stage}
         className="relative min-h-0 flex-1"
         initial={{ y: 70, scale: 0.9 }}
         animate={{ y: 0, scale: 1 }}
         transition={{ type: 'spring', bounce: 0.15, duration: 0.55 }}
       >
         {next && <SwipeCard key={`${next.id}-${round}`} card={next} role="next" pull={pull} />}
-        {card && <SwipeCard key={cardKey} card={card} role="top" enterFrom={returning} pull={pull} playing={playing} onLean={onLean} onDecide={decide} />}
+        {card && <SwipeCard key={cardKey} card={card} role="top" enterFrom={returning} pull={pull} turn={turn} record={record} onLean={onLean} onDecide={decide} />}
         {leaving.map((l) => (
           <SwipeCard
             key={`leaving-${l.key}`}
             card={l.card}
             role="leaving"
             leave={l}
+            turn={l.turn}
             pull={pull}
             onGone={() => setLeaving((list) => list.filter((x) => x !== l))}
           />
         ))}
-        {/* The record slips out of the card to the left and breaks there. */}
+        {/* The record of the removed card breaks where it was. */}
         {broken.map((b) => (
           <motion.div
             key={`broken-${b.key}`}
-            className="pointer-events-none absolute top-[7%] left-1/4 z-3 w-1/2 drop-shadow-xl drop-shadow-black/60"
-            initial={{ x: '20%', scale: 0.7, rotate: 40 }}
-            animate={{ x: '-32%', scale: 1, rotate: 0 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className="pointer-events-none absolute z-3"
+            style={{ left: b.left, top: b.top, width: b.size, height: b.size }}
+            initial={{ x: 0 }}
+            animate={{ x: b.drift }}
+            transition={{ duration: 0.95, ease: 'easeOut' }}
           >
-            <Shatter id={b.card.id} art={b.card.clip?.artworkUrl} className="relative" onGone={() => setBroken((list) => list.filter((x) => x !== b))} />
+            <Shatter id={b.card.id} art={b.card.clip?.artworkUrl} turn={b.turn} onGone={() => setBroken((list) => list.filter((x) => x !== b))} />
           </motion.div>
         ))}
         {!card && (

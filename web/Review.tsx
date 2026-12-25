@@ -2,10 +2,10 @@ import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ReviewSong, ReviewView, RunView } from '../server/app.ts'
 import { api, message } from './api.ts'
-import { Cover } from './Cover.tsx'
 import { Icon } from './Icon.tsx'
 import * as sound from './sound.ts'
 import { Button, Empty, field, Notice, spring } from './ui.tsx'
+import { Thumb } from './Vinyl.tsx'
 
 export const count = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`
 
@@ -111,11 +111,11 @@ export function Review({ onExit, onRun }: { onExit: () => void; onRun: () => voi
             >
               <Button
                 kind="bare"
-                className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg"
+                className="relative grid size-16 shrink-0 place-items-center rounded-full"
                 onClick={() => sound.toggle(s)}
                 aria-label={`${playing ? 'Pause' : 'Play'} ${s.title} by ${s.artist}`}
               >
-                <Cover key={s.clip?.artworkUrl} id={s.id} src={s.clip?.artworkUrl} small playing={playing} className={`transition duration-300 ${going ? 'brightness-60' : 'brightness-60 saturate-0'}`} />
+                <Thumb id={s.id} art={s.clip?.artworkUrl} broken={going} className={`brightness-70 ${playing ? 'animate-turn motion-reduce:animate-none' : ''}`} />
                 <Icon name={playing ? 'pause' : 'play'} className="relative size-6" />
               </Button>
               <label className="flex min-h-16 min-w-0 flex-1 cursor-pointer items-center gap-3">

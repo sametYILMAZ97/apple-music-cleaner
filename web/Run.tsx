@@ -1,19 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RunView } from '../server/app.ts'
 import type { ReportItem } from '../server/batch.ts'
 import { api, message } from './api.ts'
-import { Disc } from './Disc.tsx'
+import { Ring } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
-import { Pile, Shatter, Whole } from './Shatter.tsx'
-import { Button, calm, Count, Notice, spring, Stat, Stats } from './ui.tsx'
+import { Button, calm, Notice, spring, Stat, Stats } from './ui.tsx'
+import { Pile, Shatter, Thumb, Vinyl } from './Vinyl.tsx'
 
-type ListProps = { title: string; items: ReportItem[]; icon: 'keep' | 'remove' | 'undo' | 'later' }
-
-const COLORS = { keep: 'text-keep', remove: 'text-remove', undo: 'text-warn', later: 'text-later' }
-
-function List({ title, items, icon }: ListProps) {
+function List({ title, items, broken = false }: { title: string; items: ReportItem[]; broken?: boolean }) {
   if (!items.length) return null
   return (
     <section>
@@ -23,7 +19,9 @@ function List({ title, items, icon }: ListProps) {
       <ul className="mt-1 divide-y divide-line wrap-anywhere">
         {items.map((i) => (
           <li key={i.songId} className="flex items-center gap-4 py-3">
-            <Icon name={icon} className={`size-5 ${COLORS[icon]}`} />
+            <span className="relative size-12 shrink-0">
+              <Thumb id={i.songId} art={i.artworkUrl} broken={broken} />
+            </span>
             <span className="grid min-w-0 text-[0.95rem] leading-snug">
               <b className="font-semibold">{i.title}</b>
               <span className="text-muted">{i.artist}</span>
@@ -42,6 +40,11 @@ export function Run({ onExit }: { onExit: () => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
+  /** Records that already lie on the pile. They must not fall again on the result screen. */
+  const seen = useRef(0)
+  useEffect(() => {
+    seen.current = run?.items.filter((i) => i.state === 'deleted').length ?? 0
+  }, [run])
 
   useEffect(() => {
     let left = false
@@ -96,16 +99,26 @@ export function Run({ onExit }: { onExit: () => void }) {
           <p className="text-muted">Nothing gets deleted.</p>
         ) : (
           <>
-            <div className="w-full max-w-76">
-              <Disc value={total - open.length} max={total} label="Deletion progress">
-                <b className="text-6xl font-bold tracking-tighter"><Count value={total - open.length} /></b>
-                <span className="text-sm font-medium">of {count(total)}</span>
-              </Disc>
-            </div>
-            {/* The record of the song that goes now. It breaks when Music confirms. */}
-            <div className="relative size-24" aria-hidden>
-              {current && <Whole key={current.songId} id={current.songId} art={current.artworkUrl} />}
-              {last && !calm() && <Shatter key={`broken-${last.songId}`} id={last.songId} art={last.artworkUrl} delay={0} className="absolute inset-0" />}
+            {/* The record of the song that goes now. It breaks when Music confirms, and the pieces land on the pile. */}
+            <div className="w-full max-w-64 short:max-w-48">
+              <Ring value={total - open.length} max={total} label="Deletion progress">
+                {current && (
+                  <motion.div
+                    key={current.songId}
+                    className="absolute inset-[5.5%]"
+                    initial={{ scale: 0.6, rotate: -90, opacity: 0 }}
+                    animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                    transition={{ ...spring, delay: last ? 0.25 : 0 }}
+                  >
+                    <Vinyl id={current.songId} art={current.artworkUrl} />
+                  </motion.div>
+                )}
+                {last && !calm() && (
+                  <div key={`broken-${last.songId}`} className="absolute inset-[5.5%] z-1">
+                    <Shatter id={last.songId} art={last.artworkUrl} />
+                  </div>
+                )}
+              </Ring>
             </div>
             {/* Its title moves out to the left, like a card. */}
             <div className="grid w-full items-center overflow-hidden" aria-hidden>
@@ -113,26 +126,32 @@ export function Run({ onExit }: { onExit: () => void }) {
                 {current && (
                   <motion.p
                     key={current.songId}
-                    className="col-start-1 row-start-1 truncate"
+                    className="col-start-1 row-start-1 grid"
                     initial={{ x: 60, opacity: 0 }}
                     animate={{ x: 0, opacity: 1 }}
                     exit={{ x: -120, opacity: 0 }}
                     transition={spring}
                   >
-                    <b className="font-semibold">{current.title}</b> <span className="text-muted">by {current.artist}</span>
+                    <b className="truncate text-xl leading-snug font-semibold">{current.title}</b>
+                    <span className="truncate text-muted">{current.artist}</span>
                   </motion.p>
                 )}
               </AnimatePresence>
             </div>
             <p role="status" className="tabular-nums">
-              {deleted.length} deleted, {failed.length} skipped, {open.length} left
+              <b className="font-semibold text-remove">{deleted.length} deleted</b>
+              {failed.length > 0 && `, ${failed.length} skipped`}, {open.length} left
             </p>
-            <p className="text-muted">Don't change your library in Music now. You can close this tab, but keep the app running.</p>
+            <Pile songs={deleted} total={total} seen={seen.current} wait={0.6} className="text-[0.62rem] sm:text-[0.8rem]" />
+            <p className="text-sm text-muted">Don't change your library in Music now. You can close this tab, but keep the app running.</p>
           </>
         )}
-        <Button className="min-h-14 w-full" onClick={() => act('run/stop')} disabled={busy || run.stopping}>
-          {run.stopping ? 'Stopping after this song…' : 'Stop'}
-        </Button>
+        {/* Always in reach, also in a low window. */}
+        <div className="sticky bottom-0 z-2 w-full bg-linear-to-b from-transparent to-ink to-35% pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <Button className="min-h-14 w-full" onClick={() => act('run/stop')} disabled={busy || run.stopping}>
+            {run.stopping ? 'Stopping after this song…' : 'Stop'}
+          </Button>
+        </div>
       </main>
     )
   }
@@ -160,7 +179,7 @@ export function Run({ onExit }: { onExit: () => void }) {
         </Notice>
       )}
       {run.dry && <p>Nothing was deleted and no star was removed.</p>}
-      {!run.dry && deleted.length > 0 && <Pile songs={deleted} />}
+      {!run.dry && deleted.length > 0 && <Pile songs={deleted} total={deleted.length} seen={seen.current} />}
       <Stats className="max-sm:grid-flow-row max-sm:grid-cols-2 max-sm:gap-y-5 max-sm:divide-x-0 max-sm:[&>div]:px-0">
         <Stat label={run.dry ? 'Would be deleted' : 'Deleted'} value={run.dry ? open.length : deleted.length} tone="remove" />
         <Stat label={run.dry ? 'Would be skipped' : 'Skipped'} value={failed.length} />
@@ -190,9 +209,9 @@ export function Run({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      <List title="Skipped" items={failed} icon="undo" />
-      <List title="Deleted" items={deleted} icon="remove" />
-      <List title={run.dry ? 'Would be deleted' : 'Not deleted yet'} items={open} icon="later" />
+      <List title="Skipped" items={failed} />
+      <List title="Deleted" items={deleted} broken />
+      <List title={run.dry ? 'Would be deleted' : 'Not deleted yet'} items={open} />
       <Button kind={stopped && !run.dry ? 'quiet' : 'primary'} className="min-h-14" onClick={onExit}>
         Done
       </Button>

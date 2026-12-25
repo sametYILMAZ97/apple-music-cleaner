@@ -1,11 +1,11 @@
 import { animate, motion, useMotionValue, useMotionValueEvent, useTransform, type MotionValue, type ValueAnimationTransition } from 'motion/react'
-import { useLayoutEffect, useRef, type PointerEvent } from 'react'
+import { useLayoutEffect, useRef, type PointerEvent, type Ref } from 'react'
 import type { Card } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
-import { Cover, hue } from './Cover.tsx'
 import { Icon } from './Icon.tsx'
 import * as sound from './sound.ts'
 import { Button, calm } from './ui.tsx'
+import { Cracks, hue, Vinyl } from './Vinyl.tsx'
 
 export type Throw = { x: number; y: number; vx: number; vy: number }
 
@@ -14,9 +14,11 @@ type Props = {
   role: 'top' | 'next' | 'leaving'
   enterFrom?: Decision | null
   leave?: { decision: Decision; from: Throw }
+  /** How far the record is turned, in degrees. */
+  turn?: MotionValue<number> | number
+  record?: Ref<HTMLDivElement>
   /** How far the top card is dragged, 0 to 1. The card below rises with it. */
   pull: MotionValue<number>
-  playing?: boolean
   onLean?: (lean: Lean) => void
   onDecide?: (decision: Decision, from: Throw) => void
   onGone?: () => void
@@ -26,6 +28,8 @@ const EXIT: Record<Decision, [number, number]> = { remove: [-1, 0], keep: [1, 0]
 const LABEL: Record<Decision, string> = { remove: 'Remove', keep: 'Keep', later: 'Later' }
 const STAMP: Record<Decision, string> = { remove: 'top-5 right-5 bg-remove', keep: 'top-5 left-5 bg-keep', later: 'bottom-8 bg-later' }
 const COMMIT = 110
+/** So many pixels turn the card by one degree. */
+export const LEAN = 22
 const BACK = { type: 'spring', stiffness: 300, damping: 28 } as const
 
 const length = (sec: number) => {
@@ -74,16 +78,23 @@ function Stamp({ decision, x, y, fixed }: { decision: Decision; x: MotionValue<n
   )
 }
 
-export function SwipeCard({ card, role, enterFrom, leave, pull, playing, onLean, onDecide, onGone }: Props) {
+export function SwipeCard({ card, role, enterFrom, leave, turn = 0, record, pull, onLean, onDecide, onGone }: Props) {
   const x = useMotionValue(0)
   const y = useMotionValue(0)
   const opacity = useMotionValue(1)
   /** 1 while it waits below the top card. */
   const depth = useMotionValue(role === 'next' ? 1 : 0)
-  const rotate = useTransform(x, (v) => (calm() ? 0 : v / 22))
+  const rotate = useTransform(x, (v) => (calm() ? 0 : v / LEAN))
   const shownY = useTransform(() => y.get() + depth.get() * 30)
   const scale = useTransform(depth, [0, 1], [1, 0.94])
   const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; onArt: boolean; trail: [number, number, number][] } | null>(null)
+
+  // Pulling the card towards "Remove" cracks its record. The deck breaks the record itself, because the pieces fall out of the card.
+  const cracks = useTransform(() => {
+    const lean = leaning(x.get(), y.get())
+    return leave ? Number(leave.decision === 'remove') : lean.decision === 'remove' ? lean.strength : 0
+  })
+  const recordGone = leave?.decision === 'remove' && !calm()
 
   const report = () => role === 'top' && onLean?.(leaning(x.get(), y.get()))
   useMotionValueEvent(x, 'change', report)
@@ -110,7 +121,12 @@ export function SwipeCard({ card, role, enterFrom, leave, pull, playing, onLean,
       const far = Math.max(innerWidth, innerHeight)
       const thrown = Math.hypot(vx, vy)
       // A thrown card keeps its speed. One sent by a button or key starts from rest.
-      const move: ValueAnimationTransition<number> = { duration: far / Math.max(1600, thrown), ease: thrown ? 'linear' : [0.5, 0, 0.9, 0.6] }
+      const move: ValueAnimationTransition<number> = {
+        duration: far / Math.max(1600, thrown),
+        ease: thrown ? 'linear' : [0.5, 0, 0.9, 0.6],
+        // First the record cracks.
+        delay: !thrown && leave.decision === 'remove' ? 0.16 : 0,
+      }
       x.set(fromX)
       y.set(fromY)
       const done = calm()
@@ -197,8 +213,17 @@ export function SwipeCard({ card, role, enterFrom, leave, pull, playing, onLean,
       ) : (
         <div className="absolute inset-0" style={{ background: `oklch(0.24 0.06 ${hue(card.id)})` }} />
       )}
-      <div data-art className="relative grid min-h-36 flex-[1_1_0] place-items-center">
-        <Cover key={art} id={card.id} src={art} playing={playing} className="pointer-events-none mask-b-from-78%" />
+      <div data-art className="relative grid min-h-36 flex-[1_1_0] place-items-center @container-size">
+        {!recordGone && (
+          // Sized by the shorter side, so it is round and centred in every window.
+          // The ref needs a plain element: motion ignores one that comes later, when the waiting card moves up.
+          <div ref={record} className="pointer-events-none relative size-[90cqmin] rounded-full shadow-xl shadow-black/50">
+            <motion.div style={{ rotate: turn }} className="absolute inset-0">
+              <Vinyl id={card.id} art={art} />
+              <Cracks open={cracks} />
+            </motion.div>
+          </div>
+        )}
         {(['remove', 'keep', 'later'] as const).map((d) => (
           <Stamp key={d} decision={d} x={x} y={y} fixed={leave?.decision} />
         ))}
