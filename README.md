@@ -47,6 +47,8 @@ npm test
 npm run typecheck
 ```
 
+The pages use React, [Tailwind CSS](https://tailwindcss.com) and [Motion](https://motion.dev). Colours and shared styles are in `web/style.css`, buttons and other shared parts in `web/ui.tsx`.
+
 ## License
 
 [MIT](LICENSE)

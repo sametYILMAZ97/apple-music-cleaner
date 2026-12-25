@@ -1,3 +1,5 @@
+import { motion } from 'motion/react'
+
 const PATHS = {
   remove: 'M6 6l12 12M18 6L6 18',
   keep: 'M5 12.5l4.5 4.5L19 7.5',
@@ -9,9 +11,15 @@ const PATHS = {
   music: 'M9 18V6l10-2v12M9 18a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM19 16a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z',
   back: 'M15 5l-7 7 7 7',
 }
+export type IconName = keyof typeof PATHS
 
-export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
-  <svg className="icon" viewBox="0 0 24 24" aria-hidden>
-    <path d={PATHS[name]} />
+/** `draw`: the line draws itself when it appears. */
+export const Icon = ({ name, className = 'size-[1.4em]', draw = false }: { name: IconName; className?: string; draw?: boolean }) => (
+  <svg className={`shrink-0 fill-none stroke-current stroke-[2.2] ${className}`} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden>
+    {draw ? (
+      <motion.path d={PATHS[name]} initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, delay: 0.25, ease: 'easeOut' }} />
+    ) : (
+      <path d={PATHS[name]} />
+    )}
   </svg>
 )

@@ -1,8 +1,11 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { animate, motion, useMotionValue, useMotionValueEvent, useTransform, type MotionValue, type ValueAnimationTransition } from 'motion/react'
+import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import type { Card } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
+import { Cover, hue } from './Cover.tsx'
 import { Icon } from './Icon.tsx'
 import * as sound from './sound.ts'
+import { Button, calm } from './ui.tsx'
 
 export type Throw = { x: number; y: number; vx: number; vy: number }
 
@@ -11,14 +14,19 @@ type Props = {
   role: 'top' | 'next' | 'leaving'
   enterFrom?: Decision | null
   leave?: { decision: Decision; from: Throw }
+  /** How far the top card is dragged, 0 to 1. The card below rises with it. */
+  pull: MotionValue<number>
+  playing?: boolean
+  onLean?: (lean: Lean) => void
   onDecide?: (decision: Decision, from: Throw) => void
   onGone?: () => void
 }
 
 const EXIT: Record<Decision, [number, number]> = { remove: [-1, 0], keep: [1, 0], later: [0, -1] }
-const LABEL: Record<Decision, string> = { remove: '✕ REMOVE', keep: '✓ KEEP', later: '↑ LATER' }
+const LABEL: Record<Decision, string> = { remove: 'Remove', keep: 'Keep', later: 'Later' }
+const STAMP: Record<Decision, string> = { remove: 'top-5 right-5 bg-remove', keep: 'top-5 left-5 bg-keep', later: 'bottom-8 bg-later' }
 const COMMIT = 110
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+const BACK = { type: 'spring', stiffness: 300, damping: 28 } as const
 
 const length = (sec: number) => {
   const s = Math.round(sec)
@@ -33,69 +41,92 @@ function likedLabel({ likedOn, group }: Card) {
   return likedOn.length ? `Liked on ${likedOn[0] === 'spotify' ? 'Spotify' : 'YouTube'} only` : 'Not liked on Spotify or YouTube'
 }
 
+/** What the card shows while it is dragged: the decision, and how close it is from 0 to 1. */
+export type Lean = { decision: Decision; strength: number }
+function leaning(x: number, y: number): Lean {
+  return {
+    decision: Math.abs(x) >= Math.abs(y) ? (x < 0 ? 'remove' : 'keep') : 'later',
+    strength: Math.min(1, Math.max(Math.abs(x), -y) / COMMIT),
+  }
+}
+
 /** Which way a card goes if it is released here. */
 function direction(x: number, y: number): Decision | null {
   if (Math.abs(x) >= Math.abs(y)) return x <= -COMMIT ? 'remove' : x >= COMMIT ? 'keep' : null
   return y <= -COMMIT ? 'later' : null
 }
 
-export function SwipeCard({ card, role, enterFrom, leave, onDecide, onGone }: Props) {
-  const el = useRef<HTMLElement>(null)
-  const pos = useRef<Throw>({ x: 0, y: 0, vx: 0, vy: 0 })
-  const frame = useRef(0)
-  const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; onArt: boolean; trail: [number, number, number][] } | null>(null)
-  const [noArt, setNoArt] = useState(false)
+function Stamp({ decision, x, y, fixed }: { decision: Decision; x: MotionValue<number>; y: MotionValue<number>; fixed?: Decision }) {
+  const strength = useTransform(() => {
+    const lean = leaning(x.get(), y.get())
+    return fixed ? Number(fixed === decision) : lean.decision === decision ? lean.strength : 0
+  })
+  const scale = useTransform(strength, [0, 1], [0.7, 1])
+  return (
+    <motion.strong
+      aria-hidden
+      style={{ opacity: strength, scale }}
+      className={`absolute flex items-center gap-2 rounded-full px-5 py-3 text-2xl leading-none font-bold text-ink shadow-lg shadow-black/50 ${STAMP[decision]}`}
+    >
+      <Icon name={decision} className="size-[1.1em] stroke-3" />
+      {LABEL[decision]}
+    </motion.strong>
+  )
+}
 
-  function paint(shown: Decision | null = null) {
-    const { x, y } = pos.current
-    const node = el.current!
-    node.style.transform = `translate(${x}px, ${y}px) rotate(${calm() ? 0 : x / 22}deg)`
-    const lead = shown ?? (Math.abs(x) >= Math.abs(y) ? (x < 0 ? 'remove' : 'keep') : 'later')
-    const strength = shown ? 1 : Math.min(1, Math.max(Math.abs(x), -y) / COMMIT)
-    for (const label of node.querySelectorAll<HTMLElement>('.stamp')) label.style.opacity = label.dataset.for === lead ? String(strength) : '0'
-  }
+export function SwipeCard({ card, role, enterFrom, leave, pull, playing, onLean, onDecide, onGone }: Props) {
+  const x = useMotionValue(0)
+  const y = useMotionValue(0)
+  const opacity = useMotionValue(1)
+  /** 1 while it waits below the top card. */
+  const depth = useMotionValue(role === 'next' ? 1 : 0)
+  const rotate = useTransform(x, (v) => (calm() ? 0 : v / 22))
+  const shownY = useTransform(() => y.get() + depth.get() * 30)
+  const scale = useTransform(depth, [0, 1], [1, 0.94])
+  const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; onArt: boolean; trail: [number, number, number][] } | null>(null)
+
+  const report = () => role === 'top' && onLean?.(leaning(x.get(), y.get()))
+  useMotionValueEvent(x, 'change', report)
+  useMotionValueEvent(y, 'change', report)
+  useMotionValueEvent(pull, 'change', (v) => role === 'next' && depth.set(1 - v))
+
+  // The card below becomes the top card and comes up the rest of the way.
+  useLayoutEffect(() => {
+    if (role !== 'top' || !depth.get()) return
+    if (calm()) return depth.jump(0)
+    return animate(depth, 0, BACK).stop
+  }, [role])
 
   /** Springs back from where the card is now, with the speed it has now. */
-  function settle() {
-    let before = performance.now()
-    const step = (time: number) => {
-      const dt = Math.min(0.032, (time - before) / 1000)
-      before = time
-      const p = pos.current
-      p.vx += (-300 * p.x - 28 * p.vx) * dt
-      p.vy += (-300 * p.y - 28 * p.vy) * dt
-      p.x += p.vx * dt
-      p.y += p.vy * dt
-      if (Math.abs(p.x) + Math.abs(p.y) < 0.5 && Math.abs(p.vx) + Math.abs(p.vy) < 5) pos.current = { x: 0, y: 0, vx: 0, vy: 0 }
-      else frame.current = requestAnimationFrame(step)
-      paint()
-    }
-    cancelAnimationFrame(frame.current)
-    frame.current = requestAnimationFrame(step)
+  function settle({ vx, vy } = { vx: 0, vy: 0 }) {
+    animate(x, 0, { ...BACK, velocity: vx })
+    animate(y, 0, { ...BACK, velocity: vy })
   }
 
   useLayoutEffect(() => {
-    const node = el.current!
     if (leave) {
+      const { x: fromX, y: fromY, vx, vy } = leave.from
       const [dx, dy] = EXIT[leave.decision]
-      pos.current = { ...leave.from }
-      paint(leave.decision)
-      const speed = Math.max(1600, Math.hypot(leave.from.vx, leave.from.vy))
       const far = Math.max(innerWidth, innerHeight)
-      const to = calm()
-        ? { opacity: 0 }
-        : { transform: `translate(${leave.from.x + dx * far}px, ${leave.from.y + dy * far}px) rotate(${dx * 25}deg)`, opacity: 0.4 }
-      node.animate(to, { duration: calm() ? 200 : (far / speed) * 1000, easing: 'linear', fill: 'forwards' }).onfinish = () => onGone?.()
+      const thrown = Math.hypot(vx, vy)
+      // A thrown card keeps its speed. One sent by a button or key starts from rest.
+      const move: ValueAnimationTransition<number> = { duration: far / Math.max(1600, thrown), ease: thrown ? 'linear' : [0.5, 0, 0.9, 0.6] }
+      x.set(fromX)
+      y.set(fromY)
+      const done = calm()
+        ? [animate(opacity, 0, { duration: 0.2 })]
+        : [animate(x, fromX + dx * far, move), animate(y, fromY + dy * far, move), animate(opacity, 0.4, move)]
+      void Promise.all(done).then(() => onGone?.())
     } else if (enterFrom) {
-      if (calm()) node.animate([{ opacity: 0 }, { opacity: 1 }], 200)
+      if (calm()) animate(opacity, [0, 1], { duration: 0.2 })
       else {
         const [dx, dy] = EXIT[enterFrom]
-        pos.current = { x: dx * innerWidth * 0.6, y: dy * innerHeight * 0.6, vx: 0, vy: 0 }
-        paint()
+        x.set(dx * innerWidth * 0.6)
+        y.set(dy * innerHeight * 0.6)
         settle()
       }
     }
-    return () => cancelAnimationFrame(frame.current)
+    return () => [x, y, opacity].forEach((v) => v.stop())
   }, [])
 
   // Long text may scroll with a finger. Without this rule an upward swipe on short text would be lost.
@@ -108,10 +139,10 @@ export function SwipeCard({ card, role, enterFrom, leave, onDecide, onGone }: Pr
   function down(e: PointerEvent<HTMLElement>) {
     const target = e.target as HTMLElement
     if (role !== 'top' || e.button !== 0 || target.closest('button')) return
-    cancelAnimationFrame(frame.current)
+    x.stop()
+    y.stop()
     e.currentTarget.setPointerCapture(e.pointerId)
-    const { x, y } = pos.current
-    drag.current = { x, y, startX: e.clientX, startY: e.clientY, moved: false, onArt: !!target.closest('.art'), trail: [] }
+    drag.current = { x: x.get(), y: y.get(), startX: e.clientX, startY: e.clientY, moved: false, onArt: !!target.closest('[data-art]'), trail: [] }
   }
 
   function move(e: PointerEvent<HTMLElement>) {
@@ -122,10 +153,9 @@ export function SwipeCard({ card, role, enterFrom, leave, onDecide, onGone }: Pr
     if (!d.moved && Math.hypot(dx, dy) < 8) return
     d.moved = true
     d.trail = [...d.trail.filter(([t]) => e.timeStamp - t < 100), [e.timeStamp, e.clientX, e.clientY]]
-    pos.current.x = d.x + dx
+    x.set(d.x + dx)
     // Nothing is below, so pulling down resists.
-    pos.current.y = d.y + dy > 0 ? (d.y + dy) * 0.3 : d.y + dy
-    paint()
+    y.set(d.y + dy > 0 ? (d.y + dy) * 0.3 : d.y + dy)
   }
 
   function up(e: PointerEvent<HTMLElement>) {
@@ -133,49 +163,72 @@ export function SwipeCard({ card, role, enterFrom, leave, onDecide, onGone }: Pr
     drag.current = null
     if (!d) return
     if (!d.moved && d.onArt && e.type === 'pointerup') sound.toggle(card)
-    const [t, x, y] = d.trail[0] ?? [e.timeStamp, e.clientX, e.clientY]
+    const [t, startX, startY] = d.trail[0] ?? [e.timeStamp, e.clientX, e.clientY]
     const dt = Math.max(1, e.timeStamp - t) / 1000
-    pos.current.vx = d.moved ? (e.clientX - x) / dt : 0
-    pos.current.vy = d.moved ? (e.clientY - y) / dt : 0
-    const p = pos.current
+    const p = { x: x.get(), y: y.get(), vx: d.moved ? (e.clientX - startX) / dt : 0, vy: d.moved ? (e.clientY - startY) / dt : 0 }
     // Decide by where the throw would land, not by where it was released.
     const decision = d.moved && e.type === 'pointerup' ? direction(p.x + p.vx * 0.1, p.y + p.vy * 0.1) : null
-    if (decision) onDecide?.(decision, { ...p })
-    else settle()
+    if (decision) onDecide?.(decision, p)
+    else settle(p)
   }
 
   const art = card.clip?.artworkUrl
   return (
-    <article ref={el} className={`card ${role}`} aria-hidden={role !== 'top'} inert={role !== 'top'} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-      {art && !noArt && <img className="wash" src={art.replace('600x600bb', '120x120bb')} alt="" draggable={false} />}
-      <div className="art">
-        {art && !noArt ? <img src={art} alt="" draggable={false} onError={() => setNoArt(true)} /> : <Icon name="music" />}
+    <motion.article
+      style={{ x, y: shownY, rotate, scale, opacity }}
+      className={`absolute inset-0 flex flex-col overflow-hidden rounded-4xl bg-sleeve will-change-transform ${
+        role === 'top' ? 'cursor-grab touch-none shadow-2xl shadow-black active:cursor-grabbing' : role === 'leaving' ? 'pointer-events-none z-2' : ''
+      }`}
+      aria-hidden={role !== 'top'}
+      inert={role !== 'top'}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+    >
+      {/* The cover's own colours fill the card. The dark filter keeps text readable on white covers. */}
+      {art ? (
+        <img
+          className="pointer-events-none absolute -inset-10 size-[calc(100%+5rem)] max-w-none object-cover blur-[30px] brightness-[0.32] saturate-150"
+          src={art.replace('600x600bb', '120x120bb')}
+          alt=""
+          draggable={false}
+        />
+      ) : (
+        <div className="absolute inset-0" style={{ background: `oklch(0.24 0.06 ${hue(card.id)})` }} />
+      )}
+      <div data-art className="relative grid min-h-36 flex-[1_1_0] place-items-center">
+        <Cover key={art} id={card.id} src={art} playing={playing} className="pointer-events-none mask-b-from-78%" />
         {(['remove', 'keep', 'later'] as const).map((d) => (
-          <strong key={d} className={`stamp ${d}`} data-for={d} aria-hidden>
-            {LABEL[d]}
-          </strong>
+          <Stamp key={d} decision={d} x={x} y={y} fixed={leave?.decision} />
         ))}
       </div>
-      <div className="info" ref={info}>
-        <h1>{card.title}</h1>
-        <p className="artist">{card.artist}</p>
-        {card.album && <p className="muted">{card.album}</p>}
-        <ul className="chips">
-          <li>{likedLabel(card)}</li>
+      <div className="relative grid min-h-0 shrink gap-1 overflow-y-auto px-6 pt-2 pb-6" ref={info}>
+        <h1 className={`leading-[1.1] font-bold tracking-tight wrap-anywhere ${card.title.length > 45 ? 'text-xl' : 'text-3xl'}`}>{card.title}</h1>
+        <p className="text-xl leading-snug font-medium">{card.artist}</p>
+        {card.album && <p className="text-paper/75">{card.album}</p>}
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-paper/75">
+          <li className="font-semibold text-paper">{likedLabel(card)}</li>
           {card.year > 0 && <li>{card.year}</li>}
           <li>{length(card.durationSec)}</li>
         </ul>
         {card.related.length > 0 && (
-          <div className="related">
-            <p className="muted">You also have:</p>
-            <ul>
+          <div className="mt-3 text-sm">
+            <p className="text-paper/75">You also have:</p>
+            <ul className="mt-1 grid gap-2">
               {card.related.map((r) => (
-                <li key={r.id}>
-                  <button onClick={() => sound.toggle(r)} aria-label={`Play or pause ${r.title} by ${r.artist}`}>
+                <li key={r.id} className="flex items-center gap-3">
+                  <Button
+                    kind="bare"
+                    className="grid size-11 shrink-0 place-items-center rounded-full bg-white/15"
+                    onClick={() => sound.toggle(r)}
+                    aria-label={`Play or pause ${r.title} by ${r.artist}`}
+                  >
                     <Icon name="play" />
-                  </button>
+                  </Button>
                   <span>
-                    <i>{r.title}</i> – {r.artist} <span className="muted">{[r.album, length(r.durationSec)].filter(Boolean).join(' · ')}</span>
+                    {r.title} by {r.artist}
+                    <span className="block text-paper/75">{[r.album, length(r.durationSec)].filter(Boolean).join(', ')}</span>
                   </span>
                 </li>
               ))}
@@ -183,6 +236,8 @@ export function SwipeCard({ card, role, enterFrom, leave, onDecide, onGone }: Pr
           </div>
         )}
       </div>
-    </article>
+      {/* The waiting card is plain, so its text does not show below the top card. */}
+      <motion.div className="pointer-events-none absolute inset-0 bg-raised" style={{ opacity: depth }} />
+    </motion.article>
   )
 }

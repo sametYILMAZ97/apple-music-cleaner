@@ -1,5 +1,6 @@
 import { Component, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MotionConfig, motion } from 'motion/react'
 import type { SessionView } from '../server/app.ts'
 import { api, message } from './api.ts'
 import { Deck } from './Deck.tsx'
@@ -7,6 +8,7 @@ import { Home } from './Home.tsx'
 import { Review } from './Review.tsx'
 import { Run } from './Run.tsx'
 import { unlock } from './sound.ts'
+import { Button, Empty } from './ui.tsx'
 
 /** Without this, one bug on a screen leaves an empty page. */
 class Crash extends Component<{ children: ReactNode }> {
@@ -15,15 +17,14 @@ class Crash extends Component<{ children: ReactNode }> {
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <main className="home">
-        <section className="empty" role="alert">
-          <h1>This page has a problem</h1>
+      <main className="mx-auto max-w-md" role="alert">
+        <Empty title="This page has a problem">
           <p>Your decisions are saved. If a deletion is running, it continues.</p>
-          <p className="muted">{message(this.state.error)}</p>
-          <button className="primary" onClick={() => location.reload()}>
+          <p className="text-muted">{message(this.state.error)}</p>
+          <Button kind="primary" className="mt-3" onClick={() => location.reload()}>
             Load the page again
-          </button>
-        </section>
+          </Button>
+        </Empty>
       </main>
     )
   }
@@ -57,14 +58,27 @@ function App() {
   }
 
   const home = () => setScreen('home')
-  if (screen === 'review') return <Review onExit={home} onRun={() => setScreen('run')} />
-  if (screen === 'run') return <Run onExit={home} />
-  if (session) return <Deck first={session} onExit={() => setSession(null)} onReview={review} />
-  return <Home onOpen={open} onReview={review} onRun={() => setScreen('run')} error={error} />
+  const shown = screen === 'home' && session ? 'deck' : screen
+  return (
+    // Only fades in. An old screen that fades out would still take keys and clicks.
+    <motion.div key={shown} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+      {screen === 'review' ? (
+        <Review onExit={home} onRun={() => setScreen('run')} />
+      ) : screen === 'run' ? (
+        <Run onExit={home} />
+      ) : session ? (
+        <Deck first={session} onExit={() => setSession(null)} onReview={review} />
+      ) : (
+        <Home onOpen={open} onReview={review} onRun={() => setScreen('run')} error={error} />
+      )}
+    </motion.div>
+  )
 }
 
 createRoot(document.getElementById('root')!).render(
-  <Crash>
-    <App />
-  </Crash>,
+  <MotionConfig reducedMotion="user">
+    <Crash>
+      <App />
+    </Crash>
+  </MotionConfig>,
 )

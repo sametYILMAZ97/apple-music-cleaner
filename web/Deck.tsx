@@ -1,11 +1,14 @@
+import { animate, AnimatePresence, motion, useMotionValue, useTransform, type MotionValue } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { Card as CardData, SessionView } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
 import { api, message, onChange, onPhone } from './api.ts'
+import { Disc } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
-import { SwipeCard, type Throw } from './SwipeCard.tsx'
+import { SwipeCard, type Lean, type Throw } from './SwipeCard.tsx'
 import * as sound from './sound.ts'
+import { Bar, Button, calm, Count, Playing, Stat, Stats } from './ui.tsx'
 
 type Leaving = { key: number; card: CardData; decision: Decision; from: Throw }
 
@@ -17,6 +20,32 @@ function advance(s: SessionView, decision: Decision): SessionView {
   return { ...s, last, queue: rest, done: s.done + 1, removed: s.removed + (decision === 'remove' ? 1 : 0), marked: s.marked + (decision === 'remove' ? 1 : 0) }
 }
 
+const CHOICES = {
+  remove: { label: 'Remove', hint: '←', size: 'size-18 text-2xl short:size-15', text: 'text-remove', fill: 'bg-remove' },
+  later: { label: 'Later', hint: '↑', size: 'size-14 text-lg short:size-12', text: 'text-later', fill: 'bg-later' },
+  keep: { label: 'Keep', hint: '→', size: 'size-18 text-2xl short:size-15', text: 'text-keep', fill: 'bg-keep' },
+} as const
+
+/** Fills up while a card is dragged towards this decision. */
+function Choice({ decision, lean, onClick }: { decision: Decision; lean: MotionValue<number>; onClick: () => void }) {
+  const { label, hint, size, text, fill } = CHOICES[decision]
+  const scale = useTransform(lean, [0, 1], [1, 1.14])
+  return (
+    <Button kind="bare" className="min-w-18 rounded-2xl text-sm" onClick={onClick}>
+      <motion.span style={{ scale }} className={`relative mx-auto mb-1.5 grid place-items-center rounded-full bg-sleeve ${size} ${text}`}>
+        <Icon name={decision} />
+        <motion.span style={{ opacity: lean }} className={`absolute inset-0 grid place-items-center rounded-full text-ink ${fill}`}>
+          <Icon name={decision} />
+        </motion.span>
+      </motion.span>
+      {label} <Key>{hint}</Key>
+    </Button>
+  )
+}
+
+const PLAYER = 'flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-sleeve/70 px-2 whitespace-nowrap'
+const Key = ({ children }: { children: string }) => <kbd className="font-sans text-xs text-muted touch:hidden">{children}</kbd>
+
 export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: () => void; onReview: () => void }) {
   const [session, setSession] = useState(first)
   const [leaving, setLeaving] = useState<Leaving[]>([])
@@ -24,6 +53,8 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   const [round, setRound] = useState(0)
   const [error, setError] = useState('')
   const now = sound.useSound()
+  const pull = useMotionValue(0)
+  const lean = { remove: useMotionValue(0), keep: useMotionValue(0), later: useMotionValue(0) }
   const requests = useRef<Promise<unknown>>(Promise.resolve())
   const waiting = useRef(0)
   const nextKey = useRef(0)
@@ -66,10 +97,21 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     })
   }
 
+  function onLean({ decision, strength }: Lean) {
+    pull.set(strength)
+    for (const d of ['remove', 'keep', 'later'] as const) {
+      lean[d].stop()
+      lean[d].set(d === decision ? strength : 0)
+    }
+  }
+
   function decide(decision: Decision, from: Throw = { x: 0, y: 0, vx: 0, vy: 0 }) {
     if (!card) return
     quiet.current = false
     sound.stop()
+    // Also answers a click or a key with a short flash.
+    for (const d of ['remove', 'keep', 'later'] as const) lean[d].jump(d === decision && !calm() ? 1 : 0)
+    animate(lean[decision], 0, { duration: 0.35, delay: 0.1 })
     setReturning(null)
     setLeaving((l) => [...l, { key: nextKey.current++, card, decision, from }])
     if (decision === 'later') setRound((r) => r + 1)
@@ -132,93 +174,115 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
 
   const next = session.queue[1]
   const playing = now.playing && now.songId === card?.id
+  const glow = card?.clip?.artworkUrl?.replace('600x600bb', '120x120bb')
   return (
-    <main className="deck">
-      {card?.clip?.artworkUrl && <div className="glow" style={{ backgroundImage: `url("${card.clip.artworkUrl}")` }} />}
-      <header>
-        <button className="round" onClick={onExit} aria-label="Stop and go back">
+    <main className="mx-auto flex h-dvh max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none [-webkit-touch-callout:none]">
+      <AnimatePresence>
+        {glow && (
+          <motion.img
+            key={glow}
+            src={glow}
+            alt=""
+            className="pointer-events-none fixed -inset-20 -z-1 size-[calc(100%+10rem)] max-w-none object-cover blur-[70px] saturate-150"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 0.35 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.6 }}
+          />
+        )}
+      </AnimatePresence>
+      <header className="flex items-center justify-between gap-4 text-center">
+        <Button kind="round" onClick={onExit} aria-label="Stop and go back">
           <Icon name="back" />
-        </button>
-        <p>
-          <b>{card ? `${session.done + 1} of ${session.total}` : `${session.done} done`}</b>
-          <span className="muted">{session.marked} marked for deletion</span>
+        </Button>
+        <p className="leading-tight tabular-nums">
+          <b className="font-semibold">{card ? `${session.done + 1} of ${session.total}` : `${session.done} done`}</b>
+          <span className="block text-sm text-paper/75">
+            <Count value={session.marked} /> marked for deletion
+          </span>
         </p>
-        <button className="round" onClick={undo} disabled={!session.last} aria-label="Undo" title="Undo (Z)">
+        <Button kind="round" onClick={undo} disabled={!session.last} aria-label="Undo" title="Undo (Z)">
           <Icon name="undo" />
-        </button>
+        </Button>
       </header>
-      <progress value={session.done} max={session.total} aria-label="Session progress" />
+      <Bar value={session.done} max={session.total} label="Session progress" className="bg-white/15" />
 
-      <div className="stack">
-        {next && <SwipeCard key={`${next.id}-${round}`} card={next} role="next" />}
-        {card && <SwipeCard key={cardKey} card={card} role="top" enterFrom={returning} onDecide={decide} />}
+      <motion.div
+        className="relative min-h-0 flex-1"
+        initial={{ y: 70, scale: 0.9 }}
+        animate={{ y: 0, scale: 1 }}
+        transition={{ type: 'spring', bounce: 0.15, duration: 0.55 }}
+      >
+        {next && <SwipeCard key={`${next.id}-${round}`} card={next} role="next" pull={pull} />}
+        {card && <SwipeCard key={cardKey} card={card} role="top" enterFrom={returning} pull={pull} playing={playing} onLean={onLean} onDecide={decide} />}
         {leaving.map((l) => (
           <SwipeCard
             key={`leaving-${l.key}`}
             card={l.card}
             role="leaving"
             leave={l}
+            pull={pull}
             onGone={() => setLeaving((list) => list.filter((x) => x !== l))}
           />
         ))}
         {!card && (
-          <div className="finished">
-            <h1>Session finished</h1>
-            <dl className="stats">
-              <div className="kept">
-                <dt>Kept</dt>
-                <dd>{session.done - session.removed}</dd>
-              </div>
-              <div className="marked">
-                <dt>Removed</dt>
-                <dd>{session.removed}</dd>
-              </div>
-            </dl>
-            <p>
+          <div className="grid h-full place-content-center justify-items-center gap-5 text-center">
+            <div className="w-56 short:w-40">
+              <Disc value={session.done} max={session.total} label="Songs decided">
+                <Icon name="keep" className="size-16 short:size-12" draw />
+              </Disc>
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight">Session finished</h1>
+            <Stats className="text-left">
+              <Stat label="Kept" value={session.done - session.removed} tone="keep" />
+              <Stat label="Removed" value={session.removed} tone="remove" />
+            </Stats>
+            <p className="max-w-80 text-paper/75">
               {session.marked
                 ? `${count(session.marked)} marked for deletion in total. ${onPhone ? 'Review the list on your Mac.' : 'Nothing is deleted until you confirm.'}`
                 : 'No songs are marked for deletion.'}
             </p>
-            {!onPhone && session.marked > 0 && (
-              <button className="primary" onClick={onReview}>
-                Review marked songs
-              </button>
-            )}
-            <button onClick={onExit}>Done</button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {!onPhone && session.marked > 0 && (
+                <Button kind="primary" onClick={onReview}>
+                  Review marked songs
+                </Button>
+              )}
+              <Button className="min-h-14" onClick={onExit}>
+                Done
+              </Button>
+            </div>
           </div>
         )}
-      </div>
+      </motion.div>
 
-      <p className="sound" role="status">
-        {card && now.note && `${now.playing ? '♪ ' : ''}${now.songId === card.id ? '' : 'Other song: '}${now.note}`}
-      </p>
-      {error && <p role="alert">{error}</p>}
+      {card && (
+        <>
+          <p className="relative mt-2 flex min-h-5 items-center justify-center gap-2 text-center text-sm text-paper/75" role="status">
+            {now.note && now.playing && <Playing />}
+            {now.note && `${now.songId === card.id ? '' : 'Other song: '}${now.note}`}
+          </p>
+          {error && <p role="alert" className="text-center text-warn">{error}</p>}
 
-      <div className="decide">
-        <button className="remove" onClick={() => decide('remove')} disabled={!card}>
-          <span><Icon name="remove" /></span>
-          Remove <kbd>←</kbd>
-        </button>
-        <button className="later" onClick={() => decide('later')} disabled={!card}>
-          <span><Icon name="later" /></span>
-          Later <kbd>↑</kbd>
-        </button>
-        <button className="keep" onClick={() => decide('keep')} disabled={!card}>
-          <span><Icon name="keep" /></span>
-          Keep <kbd>→</kbd>
-        </button>
-      </div>
-      <div className="player">
-        <button onClick={actions[' ']} disabled={!card}>
-          <Icon name={playing ? 'pause' : 'play'} /> {playing ? 'Pause' : 'Play'} <kbd>Space</kbd>
-        </button>
-        <button onClick={sound.skip} disabled={!now.source}>
-          <Icon name="forward" /> 15 s <kbd>F</kbd>
-        </button>
-        <button onClick={actions.p} disabled={!card}>
-          <Icon name="music" /> Full song <kbd>P</kbd>
-        </button>
-      </div>
+          <div className="flex items-end justify-center gap-7">
+            {(['remove', 'later', 'keep'] as const).map((d) => (
+              <Choice key={d} decision={d} lean={lean[d]} onClick={() => decide(d)} />
+            ))}
+          </div>
+          <div className="flex justify-center gap-2 text-sm">
+            <Button kind="bare" className={PLAYER} onClick={actions[' ']}>
+              <Icon name={playing ? 'pause' : 'play'} className="size-4.5" /> {playing ? 'Pause' : 'Play'} <Key>Space</Key>
+            </Button>
+            <Button kind="bare" className={PLAYER} onClick={sound.skip} disabled={!now.source}>
+              <Icon name="forward" className="size-4.5" /> 15 s <Key>F</Key>
+            </Button>
+            <Button kind="bare" className={PLAYER} onClick={actions.p}>
+              <Icon name="music" className="size-4.5" /> Full song <Key>P</Key>
+            </Button>
+          </div>
+        </>
+      )}
+      {!card && error && <p role="alert" className="text-center text-warn">{error}</p>}
     </main>
   )
 }
