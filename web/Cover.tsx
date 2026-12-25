@@ -18,9 +18,10 @@ export function Cover({ id, src, small = false, playing = false, className = '' 
   }
   const h = hue(id)
   return (
-    <span className={`absolute inset-0 grid place-items-center overflow-hidden ${className}`} style={{ background: `oklch(0.46 0.12 ${h})` }}>
-      <span className={`vinyl grid aspect-square place-items-center ${small ? 'h-4/5' : 'h-[72%] max-w-[80%]'} ${playing ? 'animate-turn motion-reduce:animate-none' : ''}`}>
-        <span className="aspect-square h-[36%] rounded-full" style={{ background: `oklch(0.8 0.13 ${h})` }} />
+    <span className={`@container-size absolute inset-0 grid place-items-center overflow-hidden ${className}`} style={{ background: `oklch(0.46 0.12 ${h})` }}>
+      {/* Sized by the shorter side. A height with a maximum width is not round in tall windows, and Safari moves it off centre. */}
+      <span className={`vinyl grid place-items-center ${small ? 'size-[80cqmin]' : 'size-[74cqmin]'} ${playing ? 'animate-turn motion-reduce:animate-none' : ''}`}>
+        <span className="size-[36%] rounded-full" style={{ background: `oklch(0.8 0.13 ${h})` }} />
       </span>
     </span>
   )
