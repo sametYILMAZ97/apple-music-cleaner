@@ -1,0 +1,19 @@
+{
+  "songs": [
+    {"id": "DEMO000000000001", "title": "Paper Lanterns", "artist": "Northern Harbor", "album": "Paper Lanterns - Single", "durationSec": 177, "year": 2011, "genre": "Electronic", "likedOn": ["youtube"], "group": "new", "related": []},
+    {"id": "DEMO000000000002", "title": "Glass Mountain", "artist": "Velvet Circuit", "album": "Glass Mountain - Single", "durationSec": 184, "year": 2012, "genre": "Folk", "likedOn": ["youtube"], "group": "new", "related": ["DEMO000000000015"]},
+    {"id": "DEMO000000000003", "title": "Slow Tide", "artist": "Marble Foxes", "album": "Slow Tide - Single", "durationSec": 191, "year": 2013, "genre": "Indie Rock", "likedOn": ["youtube"], "group": "check", "related": ["DEMO000000000004"]},
+    {"id": "DEMO000000000004", "title": "Slow Tide (Live)", "artist": "Marble Foxes", "album": "Slow Tide - Single", "durationSec": 198, "year": 2014, "genre": "Pop", "likedOn": ["youtube"], "group": "check", "related": ["DEMO000000000003"]},
+    {"id": "DEMO000000000005", "title": "Copper Rain", "artist": "Ada Winterfield", "album": "Copper Rain - Single", "durationSec": 205, "year": 2015, "genre": "Electronic", "likedOn": ["youtube"], "group": "check", "related": ["DEMO000000000006"]},
+    {"id": "DEMO000000000006", "title": "Copper Rain", "artist": "The Quiet Engines", "album": "Copper Rain - Single", "durationSec": 212, "year": 2016, "genre": "Folk", "likedOn": ["youtube"], "group": "check", "related": ["DEMO000000000005"]},
+    {"id": "DEMO000000000007", "title": "Midnight Tram", "artist": "Velvet Circuit", "album": "Midnight Tram - Single", "durationSec": 219, "year": 2017, "genre": "Indie Rock", "likedOn": ["youtube"], "group": "check", "related": []},
+    {"id": "DEMO000000000008", "title": "Seven Windows", "artist": "Orchard Lane", "album": "Seven Windows - Single", "durationSec": 226, "year": 2018, "genre": "Pop", "likedOn": ["youtube"], "group": "check", "related": []},
+    {"id": "DEMO000000000009", "title": "Dust and Neon", "artist": "Kite Season", "album": "Dust and Neon - Single", "durationSec": 233, "year": 2019, "genre": "Electronic", "likedOn": ["spotify", "youtube"], "group": "trusted", "related": []},
+    {"id": "DEMO000000000010", "title": "Low Orbit", "artist": "Kite Season", "album": "Low Orbit - Single", "durationSec": 240, "year": 2020, "genre": "Folk", "likedOn": ["spotify", "youtube"], "group": "trusted", "related": []},
+    {"id": "DEMO000000000011", "title": "Harbor Lights", "artist": "Northern Harbor", "album": "Harbor Lights - Single", "durationSec": 247, "year": 2021, "genre": "Indie Rock", "likedOn": ["spotify", "youtube"], "group": "trusted", "related": []},
+    {"id": "DEMO000000000012", "title": "Blue Static", "artist": "Ada Winterfield", "album": "Blue Static - Single", "durationSec": 254, "year": 2022, "genre": "Pop", "likedOn": ["spotify", "youtube"], "group": "trusted", "related": []},
+    {"id": "DEMO000000000013", "title": "Winter Radio", "artist": "Orchard Lane", "album": "Winter Radio - Single", "durationSec": 261, "year": 2023, "genre": "Electronic", "likedOn": ["youtube"], "group": "reviewed", "related": []},
+    {"id": "DEMO000000000014", "title": "Paper Lanterns (Remix)", "artist": "Northern Harbor", "album": "Paper Lanterns - Single", "durationSec": 268, "year": 2024, "genre": "Folk", "likedOn": ["youtube"], "group": "reviewed", "related": []},
+    {"id": "DEMO000000000015", "title": "Glass Mountain", "artist": "Velvet Circuit", "album": "Glass Mountain - Single", "durationSec": 275, "year": 2025, "genre": "Indie Rock", "likedOn": ["youtube"], "group": "duplicate", "related": ["DEMO000000000002"]}
+  ]
+}

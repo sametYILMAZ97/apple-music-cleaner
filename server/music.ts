@@ -1,0 +1,172 @@
+import { execFile } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+export type Song = {
+  id: string
+  title: string
+  artist: string
+  album: string
+  durationSec: number
+  year: number
+  genre: string
+  starred: boolean
+  cloudStatus: string
+}
+
+/** The only door to the Music app. */
+export interface MusicBridge {
+  readLibrary(signal?: AbortSignal): Promise<Song[]>
+  /** One song by persistent ID, read from Music now. */
+  find(id: string): Promise<Pick<Song, 'title' | 'artist' | 'starred'> | null>
+  star(id: string): Promise<void>
+  unstar(id: string): Promise<void>
+  /** Deletes the song from the library, iCloud and my iPhone. There is no undo. Refuses a song that still has its star. */
+  delete(id: string): Promise<void>
+  /** Resolves when the song is really playing. Stops after this one song. */
+  play(id: string, startPercent: number, signal?: AbortSignal): Promise<void>
+  pause(): Promise<void>
+  toggle(): Promise<void>
+  skip(seconds: number): Promise<void>
+}
+
+export class MusicError extends Error {
+  code: number | undefined
+  constructor(message: string, code?: number) {
+    super(message)
+    this.code = code
+  }
+}
+
+type Columns = { [K in keyof Omit<Song, 'id'>]: Song[K][] }
+export type RawLibrary = { ids: string[]; columns: Columns; idsAfter: string[] }
+
+export function toSongs({ ids, columns, idsAfter }: RawLibrary): Song[] {
+  const lists = Object.values(columns)
+  if (ids.join() !== idsAfter.join() || lists.some((l) => l.length !== ids.length)) {
+    throw new MusicError('The library changed while I was reading it. Wait for the sync to finish and try again.')
+  }
+  if (ids.length === 0) throw new MusicError('Music returned an empty library. It may still be loading.')
+  if (new Set(ids).size !== ids.length) throw new MusicError('Music returned the same song ID twice.')
+  return ids.map((id, i) => ({
+    id,
+    title: columns.title[i],
+    artist: columns.artist[i],
+    album: columns.album[i],
+    durationSec: columns.durationSec[i],
+    year: columns.year[i],
+    genre: columns.genre[i],
+    starred: columns.starred[i],
+    cloudStatus: columns.cloudStatus[i],
+  }))
+}
+
+export function explain(stderr: string): MusicError {
+  const code = Number(stderr.match(/\((-\d+)\)\s*$/)?.[1]) || undefined
+  if (code === -1743) {
+    return new MusicError(
+      'macOS blocks access to Music. Turn it on in System Settings → Privacy & Security → Automation → (your terminal app) → Music.',
+      code,
+    )
+  }
+  return new MusicError(stderr.trim() || 'Music did not answer.', code)
+}
+
+/** Runs tasks one at a time. A task aborted while it waits never starts. */
+export function createQueue() {
+  let last: Promise<unknown> = Promise.resolve()
+  return <T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    const result = last.then(() => {
+      signal?.throwIfAborted()
+      return task()
+    })
+    last = result.catch(() => {})
+    return result
+  }
+}
+
+export class OsascriptBridge implements MusicBridge {
+  #enqueue = createQueue()
+
+  async readLibrary(signal?: AbortSignal) {
+    return toSongs(JSON.parse(await this.#run('read-library.js', [], signal)))
+  }
+
+  async find(id: string) {
+    return JSON.parse(await this.#run('find-track.js', [id]))
+  }
+
+  async star(id: string) {
+    await this.#run('edit-track.applescript', ['star', id])
+  }
+  async unstar(id: string) {
+    await this.#run('edit-track.applescript', ['unstar', id])
+  }
+  async delete(id: string) {
+    await this.#run('edit-track.applescript', ['delete', id])
+  }
+
+  async play(id: string, startPercent: number, signal?: AbortSignal) {
+    await this.#run('player.applescript', ['play', id, String(startPercent)], signal, 15_000)
+  }
+  async pause() {
+    await this.#run('player.applescript', ['pause'])
+  }
+  async toggle() {
+    await this.#run('player.applescript', ['toggle'])
+  }
+  async skip(seconds: number) {
+    await this.#run('player.applescript', ['skip', String(seconds)])
+  }
+
+  /** Values go in as arguments, never as script text. */
+  #run(script: string, args: string[], signal?: AbortSignal, timeout = 60_000): Promise<string> {
+    const path = fileURLToPath(new URL(script, import.meta.url))
+    return this.#enqueue(
+      () =>
+        new Promise((resolve, reject) => {
+          execFile('osascript', [path, ...args], { signal, timeout, maxBuffer: 64 * 1024 * 1024 }, (err, out, stderr) => {
+            if (!err) return resolve(out)
+            if (signal?.aborted) return reject(signal.reason)
+            if (err.killed) return reject(new MusicError('Music did not answer in time. Check if it shows a dialog.'))
+            reject(explain(stderr))
+          })
+        }),
+      signal,
+    )
+  }
+}
+
+export class FakeBridge implements MusicBridge {
+  songs: Song[]
+  played: string[] = []
+  constructor(songs: Song[]) {
+    this.songs = songs
+  }
+  async readLibrary() {
+    return structuredClone(this.songs)
+  }
+  async find(id: string) {
+    return this.songs.find((s) => s.id === id) ?? null
+  }
+  async star(id: string) {
+    this.songs.find((s) => s.id === id)!.starred = true
+  }
+  async unstar(id: string) {
+    this.songs.find((s) => s.id === id)!.starred = false
+  }
+  async delete(id: string) {
+    this.songs = this.songs.filter((s) => s.id !== id)
+  }
+  async play(id: string, startPercent: number) {
+    this.played.push(`${id}@${startPercent}`)
+  }
+  async pause() {
+    this.played.push('pause')
+  }
+  async toggle() {
+    this.played.push('toggle')
+  }
+  async skip(seconds: number) {
+    this.played.push(`skip ${seconds}`)
+  }
+}
