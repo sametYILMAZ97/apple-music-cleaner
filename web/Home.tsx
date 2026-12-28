@@ -5,7 +5,7 @@ import { renderSVG } from 'uqr'
 import { api, message, onChange, onPhone } from './api.ts'
 import { Disc } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
-import { Bar, Button, Count, Empty, field, Notice, spring, Stat, Stats } from './ui.tsx'
+import { Button, Count, Empty, field, Notice, spring, Stat, Stats } from './ui.tsx'
 
 /** The groups come from the optional song list. */
 const GROUPS = [
@@ -181,12 +181,17 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
             </Notice>
           )}
           {home.session ? (
-            <Button kind="primary" className="grid min-h-18 gap-1.5 py-3 text-lg" onClick={() => onOpen()}>
+            <Button
+              kind="primary"
+              className="grid min-h-18 place-content-center py-3 text-lg"
+              // The button fills up from the left.
+              style={{ backgroundImage: `linear-gradient(90deg, var(--color-later) ${(home.session.done / home.session.total) * 100}%, transparent 0)` }}
+              onClick={() => onOpen()}
+            >
               Continue swiping
               <span className="text-sm font-normal">
                 {home.session.done} of {home.session.total} songs done
               </span>
-              <Bar value={home.session.done} max={home.session.total} className="bg-ink/15" />
             </Button>
           ) : (
             next > 0 && (

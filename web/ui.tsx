@@ -49,11 +49,15 @@ export const Stat = ({ label, value, tone = 'plain' }: { label: string; value: n
   </div>
 )
 
-export function Bar({ value, max, label, className = '' }: { value: number; max: number; label?: string; className?: string }) {
+export function Bar({ value, max, label, className = '' }: { value: number; max: number; label: string; className?: string }) {
   return (
     <div
       className={`h-1 overflow-hidden rounded-full ${className}`}
-      {...(label ? { role: 'progressbar', 'aria-label': label, 'aria-valuenow': value, 'aria-valuemin': 0, 'aria-valuemax': max } : { 'aria-hidden': true })}
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={value}
+      aria-valuemin={0}
+      aria-valuemax={max}
     >
       <motion.div className="h-full origin-left rounded-full bg-current" initial={false} animate={{ scaleX: max ? value / max : 0 }} transition={spring} />
     </div>
