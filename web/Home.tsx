@@ -7,14 +7,21 @@ import { Disc } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
 import { Bar, Button, Count, Empty, field, Notice, spring, Stat, Stats } from './ui.tsx'
 
+/** The groups come from the optional song list. */
 const GROUPS = [
-  ['', 'Default order'],
-  ['new', 'New'],
-  ['check', 'To check'],
-  ['other', 'Not sorted yet'],
-  ['trusted', 'Trusted'],
-  ['reviewed', 'Reviewed earlier'],
-  ['kept', 'Kept in this app'],
+  ['', 'Recommended', 'New and doubtful songs first'],
+  ['new', 'New', 'Added last, not checked yet'],
+  ['check', 'Doubtful', 'Liked on one service only, or on none'],
+  ['other', 'Unknown', 'Not in your song list'],
+  ['trusted', 'Probably right', 'Liked on Spotify and YouTube Music'],
+  ['reviewed', 'Listened to before', 'Checked before you used this app'],
+  ['kept', 'Kept', 'Change your mind about songs you kept'],
+] as const
+
+const STEPS = [
+  ['Listen', 'Each card plays a short part of one song.'],
+  ['Swipe', 'Right keeps the song. Left marks it for deletion.'],
+  ['Check the list', 'Nothing is deleted until you look at the list and confirm.'],
 ] as const
 
 /** Rounded, because it is an estimate. */
@@ -51,6 +58,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const [group, setGroup] = useState('')
+  const [size, setSize] = useState(50)
 
   async function load(path: string, body?: object) {
     // Only my own clicks block the buttons, not a refresh in the background.
@@ -73,11 +81,16 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
   function start(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    onOpen({ ...Object.fromEntries(form), size: Number(form.get('size')), sameTitle: form.has('sameTitle') })
+    onOpen({ ...Object.fromEntries(form), size, sameTitle: form.has('sameTitle') })
   }
 
   const count = (group: string) => (group === 'kept' ? home.kept : (home.left[group] ?? 0))
   const first = count('new') + count('check') + count('other')
+  const trusted = count('trusted')
+  // The most important songs first. After them, the rest is still open.
+  const open = first || trusted
+  const next = Math.min(50, first + trusted)
+  const beginner = !home.checked && !home.kept && !home.marked && !home.deleted && !home.session
   const alert = error || problem || home.problem
   // First start, before Music was read once.
   if (!home.songs) {
@@ -107,12 +120,12 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
       <section className="grid gap-6 lg:sticky lg:top-12">
         <h1 className="font-semibold">Keep or remove</h1>
         <div className="grid justify-items-center gap-4">
-          <div className="w-full max-w-76 lg:max-w-88">
-            <Disc value={home.checked} max={home.checked + first} label="Songs checked">
-              {first > 0 ? (
+          <div className="w-full max-w-56 lg:max-w-88">
+            <Disc value={first ? home.checked : home.songs - trusted} max={first ? home.checked + first : home.songs} label="Songs checked">
+              {open > 0 ? (
                 <>
-                  <b className="text-6xl font-bold tracking-tighter"><Count value={first} /></b>
-                  <span className="text-sm font-medium">{first === 1 ? 'song' : 'songs'} to check</span>
+                  <b className="text-5xl font-bold tracking-tighter lg:text-6xl"><Count value={open} /></b>
+                  <span className="text-sm font-medium">{open === 1 ? 'song' : 'songs'} {first ? 'to check' : 'left'}</span>
                 </>
               ) : (
                 <>
@@ -122,12 +135,14 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
               )}
             </Disc>
           </div>
-          <p className="text-muted">{first > 0 ? `${time(first * home.secondsPerSong)} left at your speed` : `You checked ${home.checked} songs`}</p>
+          <p className="max-w-80 text-center text-balance text-muted">
+            {open > 0 ? `${time(open * home.secondsPerSong)} at your speed.` : 'You checked every song.'}
+            {first > 0 && trusted > 0 && ` After that, ${trusted.toLocaleString('en')} songs that are probably right.`}
+          </p>
         </div>
         <Stats>
           <Stat label="Library" value={home.songs} />
           <Stat label="Kept" value={home.kept} tone="keep" />
-          <Stat label="Marked" value={home.marked} tone="remove" />
           <Stat label="Deleted" value={home.deleted} />
         </Stats>
       </section>
@@ -160,88 +175,137 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
           {!onPhone && home.deletion && (
             <Notice>
               <p>
-                {home.deletion.running ? 'A deletion is running.' : `A deletion stopped with ${home.deletion.left} of ${home.deletion.total} songs left. ${home.deletion.problem ?? ''}`}
+                {home.deletion.running ? 'Songs are being deleted now.' : `The deletion stopped with ${home.deletion.left} of ${home.deletion.total} songs left. ${home.deletion.problem ?? ''}`}
               </p>
               <Button onClick={onRun}>{home.deletion.running ? 'Show it' : 'Continue or cancel'}</Button>
             </Notice>
           )}
-          {home.session && (
-            <Button kind="primary" className="grid gap-1.5 py-3" onClick={() => onOpen()}>
-              Continue ({home.session.done} of {home.session.total} done)
+          {home.session ? (
+            <Button kind="primary" className="grid min-h-18 gap-1.5 py-3 text-lg" onClick={() => onOpen()}>
+              Continue swiping
+              <span className="text-sm font-normal">
+                {home.session.done} of {home.session.total} songs done
+              </span>
               <Bar value={home.session.done} max={home.session.total} className="bg-ink/15" />
             </Button>
+          ) : (
+            next > 0 && (
+              <Button kind="primary" className="grid min-h-18 place-content-center py-3 text-lg" onClick={() => onOpen({})}>
+                Start swiping
+                <span className="text-sm font-normal">
+                  {next} {next === 1 ? 'song' : 'songs'}
+                  {first > 0 && trusted > 0 && ', new and doubtful ones first'}
+                </span>
+              </Button>
+            )
           )}
-          {!onPhone && home.marked > 0 && (
-            <Button className="flex min-h-14 items-center justify-center gap-2 font-semibold" onClick={onReview}>
-              Review {home.marked} marked {home.marked === 1 ? 'song' : 'songs'}
-            </Button>
+          {beginner && (
+            <ol className="mt-4 grid gap-4">
+              {STEPS.map(([title, text], i) => (
+                <li key={title} className="flex items-center gap-4">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-full bg-raised font-semibold">
+                    {i + 1}
+                  </span>
+                  <span className="text-muted">
+                    <b className="block font-semibold text-paper">{title}</b>
+                    {text}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {home.marked > 0 && (
+            <div className="flex items-center justify-between gap-4 rounded-3xl bg-sleeve py-4 pr-4 pl-5">
+              <p>
+                <b className="block font-semibold text-remove">
+                  {home.marked} {home.marked === 1 ? 'song' : 'songs'} marked
+                </b>
+                <span className="text-sm text-muted">{onPhone ? 'Check the list on your Mac.' : 'Not deleted yet.'}</span>
+              </p>
+              {!onPhone && (
+                <Button className="shrink-0 font-semibold" onClick={onReview}>
+                  Check the list
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
-        <form onSubmit={start} className="grid gap-5">
-          <h2 className="text-2xl font-semibold tracking-tight">New session</h2>
-          <fieldset className="flex min-w-0 flex-wrap gap-2">
-            <legend className="mb-2 text-sm text-muted">Group</legend>
-            {groups.map(([value, label]) => (
-              <label
-                key={value}
-                className="relative isolate flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full bg-sleeve px-4 transition-colors has-checked:text-ink has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-later"
-              >
-                {picked === value && <motion.span layoutId="picked" className="absolute inset-0 -z-1 rounded-full bg-paper" transition={spring} />}
-                <input className="absolute inset-0 cursor-pointer appearance-none outline-none" type="radio" name="group" value={value} checked={picked === value} onChange={() => setGroup(value)} />
-                {label}
-                {value && <span className="text-sm tabular-nums opacity-65">{count(value)}</span>}
-              </label>
-            ))}
-          </fieldset>
-          <label className="grid gap-2 text-sm text-muted">
-            Number of songs
-            <input className={field} name="size" type="number" min={1} max={2000} defaultValue={50} required />
-          </label>
-          <details className="group">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
-              <Icon name="back" className="size-4 -rotate-90 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" />
-              Filters
-            </summary>
-            <div className="grid gap-4 pt-2">
-              <label className="grid gap-2 text-sm text-muted">
-                Artist
-                <input className={field} name="artist" list="artists" placeholder="All artists" autoComplete="off" />
-                <datalist id="artists">
-                  {home.artists.map((a) => (
-                    <option key={a} value={a} />
-                  ))}
-                </datalist>
-              </label>
-              <label className="grid gap-2 text-sm text-muted">
-                Genre
-                <select className={field} name="genre">
-                  <option value="">All genres</option>
-                  {home.genres.map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex min-h-12 cursor-pointer items-center gap-3">
-                <input className="size-5 shrink-0 accent-later" name="sameTitle" type="checkbox" />
-                Only songs with the same title as another artist's song
-              </label>
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
+            <Icon name="back" className="size-4 -rotate-90 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+            Choose other songs
+          </summary>
+          <form onSubmit={start} className="grid gap-5 pt-3">
+            {groups.length > 1 && (
+              <fieldset className="grid min-w-0 gap-1">
+                <legend className="mb-2 text-sm text-muted">Which songs?</legend>
+                {groups.map(([value, label, hint]) => (
+                  <label
+                    key={value}
+                    className="relative isolate flex min-h-14 cursor-pointer items-center justify-between gap-4 rounded-2xl px-4 py-2 transition-colors has-checked:text-ink has-focus-visible:outline-3 has-focus-visible:outline-later"
+                  >
+                    {picked === value && <motion.span layoutId="picked" className="absolute inset-0 -z-1 rounded-2xl bg-paper" transition={spring} />}
+                    <input className="absolute inset-0 cursor-pointer appearance-none outline-none" type="radio" name="group" value={value} checked={picked === value} onChange={() => setGroup(value)} />
+                    <span>
+                      <span className="block font-medium">{label}</span>
+                      <span className="block text-sm opacity-70">{hint}</span>
+                    </span>
+                    <span className="text-sm tabular-nums opacity-70">{(value ? count(value) : first + trusted).toLocaleString('en')}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <fieldset className="grid grid-cols-4 gap-2">
+              <legend className="mb-2 text-sm text-muted">How many?</legend>
+              {[20, 50, 100, 2000].map((n) => (
+                <label
+                  key={n}
+                  className="relative isolate grid min-h-11 cursor-pointer place-items-center rounded-full bg-sleeve transition-colors has-checked:text-ink has-focus-visible:outline-3 has-focus-visible:outline-later"
+                >
+                  {size === n && <motion.span layoutId="size" className="absolute inset-0 -z-1 rounded-full bg-paper" transition={spring} />}
+                  <input className="absolute inset-0 cursor-pointer appearance-none outline-none" type="radio" name="size" value={n} checked={size === n} onChange={() => setSize(n)} />
+                  {n < 2000 ? n : home.songs > 2000 ? '2,000' : 'All'}
+                </label>
+              ))}
+            </fieldset>
+            <label className="grid gap-2 text-sm text-muted">
+              Artist
+              <input className={field} name="artist" list="artists" placeholder="All artists" autoComplete="off" />
+              <datalist id="artists">
+                {home.artists.map((a) => (
+                  <option key={a} value={a} />
+                ))}
+              </datalist>
+            </label>
+            <label className="grid gap-2 text-sm text-muted">
+              Genre
+              <select className={field} name="genre">
+                <option value="">All genres</option>
+                {home.genres.map((g) => (
+                  <option key={g}>{g}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-h-12 cursor-pointer items-center gap-3">
+              <input className="size-5 shrink-0 accent-later" name="sameTitle" type="checkbox" />
+              Only titles that I have from different artists
+            </label>
+            <div className="grid gap-2">
+              <Button className="min-h-14 font-semibold">Start with these songs</Button>
+              {home.session && <p className="text-center text-sm text-muted">This replaces your open round. Your decisions stay.</p>}
             </div>
-          </details>
-          <Button kind={home.session ? 'quiet' : 'primary'} className="min-h-14 font-semibold">
-            Start
-          </Button>
-        </form>
+          </form>
+        </details>
 
-        {onPhone && <p className="text-sm text-muted">Songs you remove here wait on your Mac. Only the Mac can delete them.</p>}
         {!onPhone && (
           <section>
             <h2 className="mb-1 text-2xl font-semibold tracking-tight">Settings</h2>
             <div className="divide-y divide-line">
               <div>
                 <Switch
-                  label="Phone mode"
-                  hint={home.phoneUrl ? 'On. Your iPhone can swipe, but not delete.' : 'Off. Only this Mac can open the app.'}
+                  label="Swipe on your iPhone"
+                  hint={home.phoneUrl ? 'On. Your iPhone can swipe, but not delete.' : 'Off. Turn it on to see a QR code.'}
                   checked={!!home.phoneUrl}
                   disabled={busy}
                   onChange={(on) => load('phone', { on })}
@@ -263,17 +327,26 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
                 )}
               </div>
               <Switch
-                label="Real deletion"
+                label="Allow deleting"
                 hint={
                   home.realDeletion
-                    ? '⚠ On. The review list deletes songs from your library for good, after you confirm.'
-                    : 'Off. The review list only does a dry run.'
+                    ? '⚠ On. Marked songs can be deleted for good, after you confirm.'
+                    : 'Off. You can only test. Nothing can be deleted.'
                 }
                 checked={home.realDeletion}
                 risky
                 disabled={busy}
                 onChange={(realDeletion) => load('settings', { realDeletion })}
               />
+              {home.deleted > 0 && (
+                <button className="flex min-h-16 w-full items-center justify-between gap-4 py-3 text-left" onClick={onRun}>
+                  <span>
+                    Last report
+                    <span className="block text-sm text-muted">What was deleted, and where the backup is</span>
+                  </span>
+                  <Icon name="back" className="size-5 rotate-180 text-muted" />
+                </button>
+              )}
             </div>
           </section>
         )}

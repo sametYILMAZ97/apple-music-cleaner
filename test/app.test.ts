@@ -70,6 +70,22 @@ test('a session continues after a restart, undo included', async (t) => {
   assert.equal((await undo(b.call)).status, 409)
 })
 
+test('the next round uses the same choice, and kept songs do not repeat forever', async (t) => {
+  const { call } = await start(t)
+  let { body } = await call('session', { size: 4 })
+  assert.equal(body.more, 0)
+  for (const id of ['S0', 'S1', 'S2', 'S3']) ({ body } = await call('decide', { songId: id, decision: 'keep' }))
+  assert.deepEqual([queue(body), body.more], ['', 4])
+  ;({ body } = await call('session', { again: true }))
+  assert.deepEqual([queue(body), body.done], ['S4 S5 S6 S7', 0])
+  for (const id of ['S4', 'S5', 'S6', 'S7']) ({ body } = await call('decide', { songId: id, decision: 'keep' }))
+  assert.equal(body.more, 2)
+
+  await call('session', { size: 1, group: 'kept' })
+  ;({ body } = await call('decide', { songId: 'S0', decision: 'keep' }))
+  assert.deepEqual([queue(body), body.more], ['', 0])
+})
+
 test('only the top card can be decided, and decided songs do not come back', async (t) => {
   const { call } = await start(t)
   await call('session', { size: 2 })

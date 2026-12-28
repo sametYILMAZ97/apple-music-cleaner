@@ -6,7 +6,7 @@ import { api, message } from './api.ts'
 import { Ring } from './Disc.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
-import { Button, calm, Notice, spring, Stat, Stats } from './ui.tsx'
+import { Button, calm, Notice, spring } from './ui.tsx'
 import { Pile, Shatter, Thumb, Vinyl } from './Vinyl.tsx'
 
 function List({ title, items, broken = false }: { title: string; items: ReportItem[]; broken?: boolean }) {
@@ -34,8 +34,8 @@ function List({ title, items, broken = false }: { title: string; items: ReportIt
   )
 }
 
-/** Progress and report of the last run, dry or real. */
-export function Run({ onExit }: { onExit: () => void }) {
+/** Progress and report of the last run, a test or a real deletion. */
+export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => void }) {
   const [run, setRun] = useState<RunView | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -93,7 +93,7 @@ export function Run({ onExit }: { onExit: () => void }) {
     const last = deleted.at(-1)
     return (
       <main className="mx-auto grid max-w-md justify-items-center gap-5 px-5 pt-[max(2rem,env(safe-area-inset-top))] pb-8 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">{run.dry ? `Checking ${count(total)}…` : `Deleting ${count(total)}…`}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{run.dry ? `Testing ${count(total)}…` : `Deleting ${count(total)}…`}</h1>
         {error && <p role="alert" className="text-warn">{error}</p>}
         {run.dry ? (
           <p className="text-muted">Nothing gets deleted.</p>
@@ -157,16 +157,16 @@ export function Run({ onExit }: { onExit: () => void }) {
   }
 
   const stopped = run.status === 'stopped'
-  const name = run.dry ? 'Dry run' : 'Deletion'
+  const title = stopped
+    ? run.dry ? 'Test stopped' : 'Deletion stopped'
+    : run.dry ? 'Test finished' : deleted.length ? `${count(deleted.length)} deleted` : 'No songs deleted'
   return (
     <main className="mx-auto grid max-w-2xl gap-6 overflow-x-clip px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8">
       <header className="flex items-center gap-4">
         <Button kind="round" onClick={onExit} aria-label="Back">
           <Icon name="back" />
         </Button>
-        <h1 className="text-2xl font-bold tracking-tight">
-          {name} {stopped ? 'stopped' : 'finished'}
-        </h1>
+        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
       </header>
       {error && (
         <Notice key={error}>
@@ -178,25 +178,36 @@ export function Run({ onExit }: { onExit: () => void }) {
           <p>{run.problem}</p>
         </Notice>
       )}
-      {run.dry && <p>Nothing was deleted and no star was removed.</p>}
+      {run.dry && (
+        <div className="grid gap-4 rounded-3xl bg-sleeve p-5">
+          <p>
+            <b className="block text-lg font-semibold">
+              {open.length} of {count(total)} can be deleted.
+            </b>
+            This was only a test. Your library did not change.
+          </p>
+          <Button kind="primary" onClick={onReview}>
+            Back to the list
+          </Button>
+        </div>
+      )}
       {!run.dry && deleted.length > 0 && <Pile songs={deleted} total={deleted.length} seen={seen.current} />}
-      <Stats className="max-sm:grid-flow-row max-sm:grid-cols-2 max-sm:gap-y-5 max-sm:divide-x-0 max-sm:[&>div]:px-0">
-        <Stat label={run.dry ? 'Would be deleted' : 'Deleted'} value={run.dry ? open.length : deleted.length} tone="remove" />
-        <Stat label={run.dry ? 'Would be skipped' : 'Skipped'} value={failed.length} />
-        <Stat label="Library before" value={run.countBefore} />
-        <Stat label={run.dry ? 'After a real deletion' : 'Library after'} value={run.countAfter === null ? null : run.dry ? run.countAfter - open.length : run.countAfter} />
-      </Stats>
-      <div className="grid gap-3 text-[0.95rem]">
-        {!run.dry && deleted.length > 0 && (
-          <p>iCloud can bring deleted songs back. Keep the app running: it looks again after 5 minutes and puts them back in your review list.</p>
-        )}
-        <p>
-          <span className="text-muted">Backup folder:</span> <span className="wrap-anywhere select-all">{run.backupDir ?? 'not saved'}</span>
-        </p>
-        {run.withoutLink > 0 && (
-          <p className="text-warn">⚠ {count(run.withoutLink)} without an Apple Music link. The title, artist and album are saved.</p>
-        )}
-      </div>
+      {!run.dry && (
+        <div className="grid gap-3 text-center">
+          <p className="text-lg text-balance">
+            {run.countAfter === null ? (
+              <>Your library had {run.countBefore} songs before.</>
+            ) : (
+              <>
+                Your library went from {run.countBefore} to <b className="font-semibold">{run.countAfter}</b> songs.
+              </>
+            )}
+          </p>
+          {deleted.length > 0 && (
+            <p className="text-[0.95rem] text-balance text-muted">iCloud can bring songs back. Keep the app running: it looks again after 5 minutes and marks them for you.</p>
+          )}
+        </div>
+      )}
 
       {stopped && !run.dry && (
         <div className="grid grid-cols-2 gap-3">
@@ -209,12 +220,23 @@ export function Run({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
+      {!run.dry && !stopped && (
+        <Button kind="primary" onClick={onExit}>
+          Back to the start page
+        </Button>
+      )}
+
       <List title="Skipped" items={failed} />
       <List title="Deleted" items={deleted} broken />
-      <List title={run.dry ? 'Would be deleted' : 'Not deleted yet'} items={open} />
-      <Button kind={stopped && !run.dry ? 'quiet' : 'primary'} className="min-h-14" onClick={onExit}>
-        Done
-      </Button>
+      <List title={run.dry ? 'Can be deleted' : 'Not deleted yet'} items={open} />
+      <section className="text-[0.95rem]">
+        <h2 className="text-xl font-semibold tracking-tight">Backup</h2>
+        <p className="mt-1 text-muted">{run.backupDir ? 'Titles, artists and Apple Music links are saved in this folder:' : 'No backup was saved.'}</p>
+        {run.backupDir && <p className="mt-1 wrap-anywhere select-all">{run.backupDir}</p>}
+        {run.withoutLink > 0 && (
+          <p className="mt-2 text-warn">⚠ {count(run.withoutLink)} without an Apple Music link. The title, artist and album are saved.</p>
+        )}
+      </section>
     </main>
   )
 }

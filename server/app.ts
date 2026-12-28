@@ -16,6 +16,8 @@ export type SessionView = {
   marked: number
   last: { songId: string; decision: string } | null
   queue: Card[]
+  /** Songs for another round with the same choice. Only counted when this round is finished. */
+  more: number
 }
 export type ReviewSong = Song & { clip: Clip | null; trusted: boolean; lastVersion: boolean }
 /** `noLinkYet` songs are still being looked up. Their link would be missing in the backup. */
@@ -80,6 +82,8 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
   let running = false
   let stopping = false
   let recheck: NodeJS.Timeout | undefined
+  /** The choice of the last round. After a restart the next round uses the normal order. */
+  let round: { filter: DeckFilter; size: number } = { filter: {}, size: 50 }
   store.markInterrupted()
   const phone = createPhone(handler('phone'), phonePort, phoneAddress)
 
@@ -153,6 +157,8 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
       done: s.done,
       removed: s.removed,
       marked: marked().length,
+      // Kept songs would come back forever.
+      more: s.songs.length || round.filter.group === 'kept' ? 0 : Math.min(round.size, buildDeck(library, store.verdicts(), round.filter).length),
       last: s.lastRow ? { songId: s.lastRow.songId, decision: s.lastRow.decision } : null,
       queue: s.songs.map((song) => ({
         ...song,
@@ -256,16 +262,17 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
     },
 
     'POST /api/session'(body) {
-      const filter: DeckFilter = {
+      const filter: DeckFilter = body.again === true ? round.filter : {
         group: GROUPS.find((g) => g === body.group),
         artist: text(body.artist),
         genre: text(body.genre),
         sameTitle: body.sameTitle === true,
       }
-      const size = Number(body.size ?? 50)
+      const size = body.again === true ? round.size : Number(body.size ?? 50)
       if (!Number.isInteger(size) || size < 1 || size > 2000) throw new HttpError(400, 'Choose between 1 and 2000 songs.')
       const deck = buildDeck(library, store.verdicts(), filter).slice(0, size)
-      if (!deck.length) throw new HttpError(404, 'No songs match these filters.')
+      if (!deck.length) throw new HttpError(404, 'There are no songs left for this choice.')
+      round = { filter, size }
       store.createSession(deck.map((s) => s.id))
       prepare()
       changed()

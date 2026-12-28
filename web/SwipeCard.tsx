@@ -39,9 +39,9 @@ const length = (sec: number) => {
 }
 
 function likedLabel({ likedOn, group }: Card) {
-  if (group === 'new') return 'New'
-  if (!likedOn) return 'Not in the old export'
-  if (likedOn.length === 2) return 'Liked on both'
+  if (group === 'new') return 'New in your library'
+  if (!likedOn) return ''
+  if (likedOn.length === 2) return 'Liked on Spotify and YouTube'
   return likedOn.length ? `Liked on ${likedOn[0] === 'spotify' ? 'Spotify' : 'YouTube'} only` : 'Not liked on Spotify or YouTube'
 }
 
@@ -233,7 +233,7 @@ export function SwipeCard({ card, role, enterFrom, leave, turn = 0, record, pull
         <p className="text-xl leading-snug font-medium">{card.artist}</p>
         {card.album && <p className="text-paper/75">{card.album}</p>}
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-paper/75">
-          <li className="font-semibold text-paper">{likedLabel(card)}</li>
+          {likedLabel(card) && <li className="font-semibold text-paper">{likedLabel(card)}</li>}
           {card.year > 0 && <li>{card.year}</li>}
           <li>{length(card.durationSec)}</li>
         </ul>

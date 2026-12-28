@@ -25,10 +25,10 @@ npm start -- --fake
 ## How it works
 
 - **Preview:** each card plays a 30-second preview from the iTunes Search API. Songs without a preview play in Music. The search uses the Turkish store first, then the US store (see `server/clips.ts`).
-- **Dry run:** until you turn on **Real deletion** in Settings, the app only checks the marked songs and saves a backup.
+- **Test first:** until you press **Allow deleting**, the app only checks the marked songs and saves a backup. It asks once more before it deletes.
 - **Backup:** titles, artists, albums, lengths and Apple Music links are saved to `data/backups` before every run.
 - **Deletion:** one song at a time. The app removes the star, checks, deletes and checks again. Every 25 songs it compares the whole library, and it stops at the first unexpected result.
-- **Statistics:** the start page shows kept, marked and deleted songs, and the time left at your own swiping speed.
+- **Rounds:** you swipe 50 songs at a time, or choose other songs and another number. Your place is saved, and you can undo.
 - **After a crash or stop:** you choose whether to continue or keep the rest.
 - **Phone mode:** scan the QR code to swipe on your iPhone in the same Wi-Fi. The phone can't delete. The connection is not encrypted, so use it only in a network you trust.
 

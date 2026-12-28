@@ -8,7 +8,7 @@ import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
 import { LEAN, SwipeCard, type Lean, type Throw } from './SwipeCard.tsx'
 import * as sound from './sound.ts'
-import { Bar, Button, calm, Count, Playing, spring, Stat, Stats } from './ui.tsx'
+import { Bar, Button, calm, Playing, spring, Stat, Stats } from './ui.tsx'
 import { Shatter } from './Vinyl.tsx'
 
 type Leaving = { key: number; card: CardData; decision: Decision; from: Throw; turn: number }
@@ -23,6 +23,8 @@ function advance(s: SessionView, decision: Decision): SessionView {
   return { ...s, last, queue: rest, done: s.done + 1, removed: s.removed + (decision === 'remove' ? 1 : 0), marked: s.marked + (decision === 'remove' ? 1 : 0) }
 }
 
+const TAUGHT = 'swipes-explained'
+
 const CHOICES = {
   remove: { label: 'Remove', hint: '←', size: 'size-18 text-2xl short:size-15', text: 'text-remove', fill: 'bg-remove' },
   later: { label: 'Later', hint: '↑', size: 'size-14 text-lg short:size-12', text: 'text-later', fill: 'bg-later' },
@@ -34,7 +36,7 @@ function Choice({ decision, lean, onClick }: { decision: Decision; lean: MotionV
   const { label, hint, size, text, fill } = CHOICES[decision]
   const scale = useTransform(lean, [0, 1], [1, 1.14])
   return (
-    <Button kind="bare" className="min-w-18 rounded-2xl text-sm" onClick={onClick}>
+    <Button kind="bare" className="min-w-16 rounded-2xl text-sm" onClick={onClick}>
       <motion.span style={{ scale }} className={`relative mx-auto mb-1.5 grid place-items-center rounded-full bg-sleeve ${size} ${text}`}>
         <Icon name={decision} />
         <motion.span style={{ opacity: lean }} className={`absolute inset-0 grid place-items-center rounded-full text-ink ${fill}`}>
@@ -56,6 +58,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   const [returning, setReturning] = useState<Decision | null>(null)
   const [round, setRound] = useState(0)
   const [error, setError] = useState('')
+  const [taught, setTaught] = useState(() => !!localStorage.getItem(TAUGHT))
   const now = sound.useSound()
   const pull = useMotionValue(0)
   const turn = useMotionValue(0)
@@ -112,8 +115,23 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     }
   }
 
+  function learned() {
+    localStorage.setItem(TAUGHT, '1')
+    setTaught(true)
+  }
+
+  /** Another round with the same choice. */
+  function more() {
+    sound.unlock()
+    quiet.current = false
+    setReturning(null)
+    setRound((r) => r + 1)
+    sync('session', { again: true })
+  }
+
   function decide(decision: Decision, from: Throw = { x: 0, y: 0, vx: 0, vy: 0 }) {
     if (!card) return
+    if (!taught) learned()
     quiet.current = false
     sound.stop()
     // Also answers a click or a key with a short flash.
@@ -166,6 +184,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     ' ': () => card && sound.toggle(card),
     f: sound.skip,
     p: () => card && sound.playFull(card.id),
+    Escape: onExit,
   }
   const latest = useRef(actions)
   latest.current = actions
@@ -228,18 +247,23 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
         )}
       </AnimatePresence>
       <header className="flex items-center justify-between gap-4 text-center">
-        <Button kind="round" onClick={onExit} aria-label="Stop and go back">
+        <Button kind="round" onClick={onExit} aria-label="Back to the start page. Your place is saved." title="Back (Esc). Your place is saved.">
           <Icon name="back" />
         </Button>
-        <p className="leading-tight tabular-nums">
-          <b className="font-semibold">{card ? `${session.done + 1} of ${session.total}` : `${session.done} done`}</b>
-          <span className="block text-sm text-paper/75">
-            <Count value={session.marked} /> marked for deletion
-          </span>
-        </p>
-        <Button kind="round" onClick={undo} disabled={!session.last} aria-label="Undo" title="Undo (Z)">
-          <Icon name="undo" />
-        </Button>
+        <p className="font-semibold tabular-nums">{card ? `${session.done + 1} of ${session.total}` : `${session.done} done`}</p>
+        <motion.button
+          key={session.marked}
+          className={`flex min-h-12 items-center gap-1.5 rounded-full bg-raised/80 px-4 text-sm disabled:pointer-events-none ${session.marked ? '' : 'invisible'}`}
+          initial={{ scale: 1.12 }}
+          animate={{ scale: 1 }}
+          transition={spring}
+          onClick={onReview}
+          disabled={onPhone}
+          title="Check the marked songs"
+        >
+          <b className="font-semibold text-remove tabular-nums">{session.marked}</b> marked
+          {!onPhone && <Icon name="back" className="-mr-1 size-3.5 rotate-180 text-muted" />}
+        </motion.button>
       </header>
       <Bar value={session.done} max={session.total} label="Session progress" className="bg-white/15" />
 
@@ -276,6 +300,39 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
             <Shatter id={b.card.id} art={b.card.clip?.artworkUrl} turn={b.turn} onGone={() => setBroken((list) => list.filter((x) => x !== b))} />
           </motion.div>
         ))}
+        {card && !taught && (
+          <motion.div
+            className="absolute inset-0 z-4 grid place-content-center justify-items-center gap-6 rounded-4xl bg-ink/88 p-6 text-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.4 }}
+          >
+            <h1 className="text-2xl font-bold tracking-tight">Swipe the card</h1>
+            <ul className="grid gap-4 text-left">
+              {(
+                [
+                  ['remove', 'Left', 'Mark for deletion', 'bg-remove'],
+                  ['keep', 'Right', 'Keep the song', 'bg-keep'],
+                  ['later', 'Up', 'Decide later in this round', 'bg-later'],
+                ] as const
+              ).map(([icon, way, text, color]) => (
+                <li key={icon} className="flex items-center gap-4">
+                  <span className={`grid size-12 place-items-center rounded-full text-ink ${color}`}>
+                    <Icon name={icon} />
+                  </span>
+                  <span>
+                    <b className="block font-semibold">{way}</b>
+                    {text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="max-w-64 text-sm text-paper/75">You can also use the buttons{onPhone ? '' : ' or the arrow keys'}. Swiping deletes nothing, and you can undo.</p>
+            <Button kind="primary" onClick={learned}>
+              Got it
+            </Button>
+          </motion.div>
+        )}
         {!card && (
           <div className="grid h-full place-content-center justify-items-center gap-5 text-center">
             <div className="w-56 short:w-40">
@@ -283,53 +340,66 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
                 <Icon name="keep" className="size-16 short:size-12" draw />
               </Disc>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight">Session finished</h1>
+            <h1 className="text-3xl font-bold tracking-tight">Round finished</h1>
             <Stats className="text-left">
               <Stat label="Kept" value={session.done - session.removed} tone="keep" />
               <Stat label="Removed" value={session.removed} tone="remove" />
             </Stats>
-            <p className="max-w-80 text-paper/75">
-              {session.marked
-                ? `${count(session.marked)} marked for deletion in total. ${onPhone ? 'Review the list on your Mac.' : 'Nothing is deleted until you confirm.'}`
-                : 'No songs are marked for deletion.'}
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              {!onPhone && session.marked > 0 && (
-                <Button kind="primary" onClick={onReview}>
-                  Review marked songs
+            <div className="grid w-72 gap-3">
+              {session.more > 0 && (
+                <Button kind="primary" onClick={more}>
+                  Next {count(session.more)}
                 </Button>
               )}
-              <Button className="min-h-14" onClick={onExit}>
-                Done
+              {!onPhone && session.marked > 0 && (
+                <Button kind={session.more ? 'quiet' : 'primary'} className="min-h-14 font-semibold" onClick={onReview}>
+                  Check {session.marked} marked {session.marked === 1 ? 'song' : 'songs'}
+                </Button>
+              )}
+              <Button kind={session.more || (!onPhone && session.marked) ? 'bare' : 'primary'} className="min-h-12" onClick={onExit}>
+                Back to the start page
               </Button>
             </div>
+            <p className="max-w-80 text-sm text-paper/75">
+              {session.marked
+                ? `Nothing is deleted yet. ${onPhone ? 'Check the marked songs on your Mac.' : 'You can stop here and check the list later.'}`
+                : 'No songs are marked for deletion.'}
+            </p>
           </div>
         )}
       </motion.div>
 
       {card && (
         <>
-          <p className="relative mt-2 flex min-h-5 items-center justify-center gap-2 text-center text-sm text-paper/75" role="status">
-            {now.note && now.playing && <Playing />}
-            {now.note && `${now.songId === card.id ? '' : 'Other song: '}${now.note}`}
-          </p>
+          <div className="mt-2 grid gap-2">
+            <p className="flex min-h-5 items-center justify-center gap-2 text-center text-sm text-paper/75" role="status">
+              {now.note && now.playing && <Playing />}
+              {now.note && `${now.songId === card.id ? '' : 'Other song: '}${now.note}`}
+            </p>
+            <div className="flex justify-center gap-2 text-sm">
+              <Button kind="bare" className={PLAYER} onClick={actions[' ']}>
+                <Icon name={playing ? 'pause' : 'play'} className="size-4.5" /> {playing ? 'Pause' : 'Play'} <Key>Space</Key>
+              </Button>
+              <Button kind="bare" className={PLAYER} onClick={sound.skip} disabled={!now.source} aria-label="15 seconds forward">
+                <Icon name="forward" className="size-4.5" /> 15 s <Key>F</Key>
+              </Button>
+              <Button kind="bare" className={PLAYER} onClick={actions.p} title={onPhone ? 'Plays in Music on your Mac' : 'Plays in Music'}>
+                <Icon name="music" className="size-4.5" /> Full song <Key>P</Key>
+              </Button>
+            </div>
+          </div>
           {error && <p role="alert" className="text-center text-warn">{error}</p>}
 
-          <div className="flex items-end justify-center gap-7">
+          <div className="flex items-end justify-between px-2">
+            <Button kind="bare" className="min-w-12 rounded-2xl text-sm" onClick={undo} disabled={!session.last}>
+              <span className="mx-auto mb-1.5 grid size-12 place-items-center rounded-full bg-sleeve text-lg">
+                <Icon name="undo" />
+              </span>
+              Undo <Key>Z</Key>
+            </Button>
             {(['remove', 'later', 'keep'] as const).map((d) => (
               <Choice key={d} decision={d} lean={lean[d]} onClick={() => decide(d)} />
             ))}
-          </div>
-          <div className="flex justify-center gap-2 text-sm">
-            <Button kind="bare" className={PLAYER} onClick={actions[' ']}>
-              <Icon name={playing ? 'pause' : 'play'} className="size-4.5" /> {playing ? 'Pause' : 'Play'} <Key>Space</Key>
-            </Button>
-            <Button kind="bare" className={PLAYER} onClick={sound.skip} disabled={!now.source}>
-              <Icon name="forward" className="size-4.5" /> 15 s <Key>F</Key>
-            </Button>
-            <Button kind="bare" className={PLAYER} onClick={actions.p}>
-              <Icon name="music" className="size-4.5" /> Full song <Key>P</Key>
-            </Button>
           </div>
         </>
       )}
