@@ -12,6 +12,8 @@ const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYA
 const audio = new Audio()
 let state: State = { songId: null, source: null, playing: false, note: '' }
 let turn = 0
+/** Music needs a moment to start. */
+let starting = false
 const listeners = new Set<() => void>()
 const set = (next: Partial<State>) => {
   state = { ...state, ...next }
@@ -44,10 +46,13 @@ export function stop() {
 }
 
 async function playInMusic(songId: string, percent: number, mine: number) {
+  starting = true
   set({ source: 'music', note: `Starting in Music${onPhone ? ' on your Mac' : ''}…` })
   try {
     await api('music', { action: 'play', songId, percent })
-    if (mine === turn) set({ playing: true, note: percent ? `Playing in Music ${place}` : `Full song in Music ${place}` })
+    if (mine !== turn) return
+    starting = false
+    set({ playing: true, note: percent ? `Playing in Music ${place}` : `Full song in Music ${place}` })
   } catch (err) {
     if (mine === turn) set({ source: null, note: `No sound: ${message(err)}` })
   }
@@ -96,6 +101,8 @@ export function toggle(song: { id: string; clip?: Clip | null }) {
     if (audio.paused) audio.play().catch(() => {})
     else audio.pause()
   } else if (state.source === 'music' && state.songId === song.id) {
+    // Music would pause after its start, but the app would show that it plays.
+    if (starting) return stop()
     const playing = !state.playing
     set({ playing })
     api('music', { action: 'toggle' }).catch((err) => set({ note: message(err) }))

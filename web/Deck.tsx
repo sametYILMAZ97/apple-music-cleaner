@@ -184,7 +184,8 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     ArrowRight: () => decide('keep'),
     ArrowUp: () => decide('later'),
     z: undo,
-    ' ': togglePlay,
+    // Otherwise Space must press the focused button.
+    ...(card && taught && { ' ': togglePlay }),
     f: sound.skip,
     p: playFull,
     Escape: onExit,
@@ -373,40 +374,35 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
       </motion.div>
 
       {card && (
-        <>
-          <div className="mt-2 grid gap-2">
-            <p className="flex min-h-5 items-center justify-center gap-2 text-center text-sm text-paper/75" role="status">
-              {now.note && now.playing && <Playing />}
-              {now.note && `${now.songId === card.id ? '' : 'Other song: '}${now.note}`}
-            </p>
-            <div className="flex justify-center gap-2 text-sm">
-              <Button kind="bare" className={PLAYER} onClick={togglePlay}>
-                <Icon name={playing ? 'pause' : 'play'} className="size-4.5" /> {playing ? 'Pause' : 'Play'} <Key>Space</Key>
-              </Button>
-              <Button kind="bare" className={PLAYER} onClick={sound.skip} disabled={!now.source} aria-label="15 seconds forward">
-                <Icon name="forward" className="size-4.5" /> 15 s <Key>F</Key>
-              </Button>
-              <Button kind="bare" className={PLAYER} onClick={playFull} title={onPhone ? 'Plays in Music on your Mac' : 'Plays in Music'}>
-                <Icon name="music" className="size-4.5" /> Full song <Key>P</Key>
-              </Button>
-            </div>
-          </div>
-          {error && <p role="alert" className="text-center text-warn">{error}</p>}
-
-          <div className="flex items-end justify-between px-2">
-            <Button kind="bare" className="min-w-12 rounded-2xl text-sm" onClick={undo} disabled={!session.last}>
-              <span className="mx-auto mb-1.5 grid size-12 place-items-center rounded-full bg-sleeve text-lg">
-                <Icon name="undo" />
-              </span>
-              Undo <Key>Z</Key>
+        <div className="mt-2 grid gap-2">
+          <p className="flex min-h-5 items-center justify-center gap-2 text-center text-sm text-paper/75" role="status">
+            {now.note && now.playing && <Playing />}
+            {now.note && `${now.songId === card.id ? '' : 'Other song: '}${now.note}`}
+          </p>
+          <div className="flex justify-center gap-2 text-sm">
+            <Button kind="bare" className={PLAYER} onClick={togglePlay}>
+              <Icon name={playing ? 'pause' : 'play'} className="size-4.5" /> {playing ? 'Pause' : 'Play'} <Key>Space</Key>
             </Button>
-            {(['remove', 'later', 'keep'] as const).map((d) => (
-              <Choice key={d} decision={d} lean={lean[d]} onClick={() => decide(d)} />
-            ))}
+            <Button kind="bare" className={PLAYER} onClick={sound.skip} disabled={!now.source} aria-label="15 seconds forward">
+              <Icon name="forward" className="size-4.5" /> 15 s <Key>F</Key>
+            </Button>
+            <Button kind="bare" className={PLAYER} onClick={playFull} title={onPhone ? 'Plays in Music on your Mac' : 'Plays in Music'}>
+              <Icon name="music" className="size-4.5" /> Full song <Key>P</Key>
+            </Button>
           </div>
-        </>
+        </div>
       )}
-      {!card && error && <p role="alert" className="text-center text-warn">{error}</p>}
+      {error && <p role="alert" className="text-center text-warn">{error}</p>}
+
+      <div className="flex items-end justify-between px-2">
+        <Button kind="bare" className="min-w-12 rounded-2xl text-sm" onClick={undo} disabled={!session.last}>
+          <span className="mx-auto mb-1.5 grid size-12 place-items-center rounded-full bg-sleeve text-lg">
+            <Icon name="undo" />
+          </span>
+          Undo <Key>Z</Key>
+        </Button>
+        {card && (['remove', 'later', 'keep'] as const).map((d) => <Choice key={d} decision={d} lean={lean[d]} onClick={() => decide(d)} />)}
+      </div>
     </main>
   )
 }
