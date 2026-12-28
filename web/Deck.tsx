@@ -176,18 +176,21 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     })
   }
 
-  const actions: Record<string, () => void> = {
+  const togglePlay = () => card && sound.toggle(card)
+  const playFull = () => card && sound.playFull(card.id)
+
+  const shortcuts: Record<string, () => void> = {
     ArrowLeft: () => decide('remove'),
     ArrowRight: () => decide('keep'),
     ArrowUp: () => decide('later'),
     z: undo,
-    ' ': () => card && sound.toggle(card),
+    ' ': togglePlay,
     f: sound.skip,
-    p: () => card && sound.playFull(card.id),
+    p: playFull,
     Escape: onExit,
   }
-  const latest = useRef(actions)
-  latest.current = actions
+  const latest = useRef(shortcuts)
+  latest.current = shortcuts
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -377,13 +380,13 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
               {now.note && `${now.songId === card.id ? '' : 'Other song: '}${now.note}`}
             </p>
             <div className="flex justify-center gap-2 text-sm">
-              <Button kind="bare" className={PLAYER} onClick={actions[' ']}>
+              <Button kind="bare" className={PLAYER} onClick={togglePlay}>
                 <Icon name={playing ? 'pause' : 'play'} className="size-4.5" /> {playing ? 'Pause' : 'Play'} <Key>Space</Key>
               </Button>
               <Button kind="bare" className={PLAYER} onClick={sound.skip} disabled={!now.source} aria-label="15 seconds forward">
                 <Icon name="forward" className="size-4.5" /> 15 s <Key>F</Key>
               </Button>
-              <Button kind="bare" className={PLAYER} onClick={actions.p} title={onPhone ? 'Plays in Music on your Mac' : 'Plays in Music'}>
+              <Button kind="bare" className={PLAYER} onClick={playFull} title={onPhone ? 'Plays in Music on your Mac' : 'Plays in Music'}>
                 <Icon name="music" className="size-4.5" /> Full song <Key>P</Key>
               </Button>
             </div>
