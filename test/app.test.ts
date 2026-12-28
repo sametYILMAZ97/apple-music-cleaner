@@ -198,10 +198,17 @@ test('real deletion needs the switch, and an open deletion blocks a new one', as
   assert.equal((await call<HomeView>('home')).body.deletion?.left, 2)
 
   bridge.delete = del
+  await call('settings', { realDeletion: false })
+  assert.equal((await call('run/continue', {})).status, 409)
+  assert.equal(bridge.songs.length, 10)
+  await call('settings', { realDeletion: true })
   await call('run/continue', {})
   assert.deepEqual((await finished(call)).items.map((i) => i.state), ['deleted', 'deleted'])
   const { body } = await call<HomeView>('home')
   assert.deepEqual([body.songs, body.marked, body.deletion], [8, 0, null])
+  // The last swiped song is gone, so there is nothing to undo.
+  assert.equal((await call('session')).body.last, null)
+  assert.equal((await call('undo', { songId: 'S1' })).status, 409)
   assert.equal((await call('run/continue', {})).status, 404)
 })
 
@@ -315,7 +322,7 @@ test('the phone server needs the token, the right host and the right origin', as
   assert.equal((await call<HomeView>('home')).body.phoneUrl, null)
   const { phoneUrl, base, cookie, phone } = await pair(call)
 
-  for (const path of ['/', '/api/home', '/api/events', '/?token=', '/?token=wrong', `/?token=${'a'.repeat(32)}`, '/api/home?token=x']) {
+  for (const path of ['/', '/api/home', '/api/events', '/?token=', '/?token=wrong', `/?token=${'a'.repeat(32)}`, `/?token=${'%C3%BC'.repeat(32)}`, '/api/home?token=x']) {
     assert.equal((await raw(base + path)).status, 403, path)
   }
   assert.equal((await raw(`${base}/api/home`, { headers: { cookie: 'token=wrong' } })).status, 403)

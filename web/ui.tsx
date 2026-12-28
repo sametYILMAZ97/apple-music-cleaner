@@ -41,11 +41,10 @@ const TONES = { plain: '', keep: 'text-keep', remove: 'text-remove' }
 export const Stats = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
   <dl className={`grid auto-cols-fr grid-flow-col divide-x divide-line ${className}`}>{children}</dl>
 )
-/** Without a value the number is not known. */
-export const Stat = ({ label, value, tone = 'plain' }: { label: string; value: number | null; tone?: keyof typeof TONES }) => (
+export const Stat = ({ label, value, tone = 'plain' }: { label: string; value: number; tone?: keyof typeof TONES }) => (
   <div className="flex flex-col-reverse justify-end px-4 first:pl-0 last:pr-0">
     <dt className="text-sm leading-tight text-muted">{label}</dt>
-    <dd className={`text-2xl font-semibold tracking-tight ${TONES[tone]}`}>{value === null ? '?' : <Count value={value} />}</dd>
+    <dd className={`text-2xl font-semibold tracking-tight ${TONES[tone]}`}><Count value={value} /></dd>
   </div>
 )
 

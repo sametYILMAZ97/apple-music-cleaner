@@ -182,7 +182,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
         <div className="grid gap-4 rounded-3xl bg-sleeve p-5">
           <p>
             <b className="block text-lg font-semibold">
-              {open.length} of {count(total)} can be deleted.
+              {stopped ? 'The test did not finish.' : `${open.length} of ${count(total)} can be deleted.`}
             </b>
             This was only a test. Your library did not change.
           </p>
@@ -196,7 +196,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
         <div className="grid gap-3 text-center">
           <p className="text-lg text-balance">
             {run.countAfter === null ? (
-              <>Your library had {run.countBefore} songs before.</>
+              run.countBefore !== null && <>Your library had {run.countBefore} songs before.</>
             ) : (
               <>
                 Your library went from {run.countBefore} to <b className="font-semibold">{run.countAfter}</b> songs.
@@ -228,7 +228,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
 
       <List title="Skipped" items={failed} />
       <List title="Deleted" items={deleted} broken />
-      <List title={run.dry ? 'Can be deleted' : 'Not deleted yet'} items={open} />
+      <List title={!run.dry ? 'Not deleted yet' : stopped ? 'Not checked' : 'Can be deleted'} items={open} />
       <section className="text-[0.95rem]">
         <h2 className="text-xl font-semibold tracking-tight">Backup</h2>
         <p className="mt-1 text-muted">{run.backupDir ? 'Titles, artists and Apple Music links are saved in this folder:' : 'No backup was saved.'}</p>

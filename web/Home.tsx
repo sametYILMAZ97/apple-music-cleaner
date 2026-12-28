@@ -346,8 +346,8 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
               {home.deleted > 0 && (
                 <button className="flex min-h-16 w-full items-center justify-between gap-4 py-3 text-left" onClick={onRun}>
                   <span>
-                    Last report
-                    <span className="block text-sm text-muted">What was deleted, and where the backup is</span>
+                    Last test or deletion
+                    <span className="block text-sm text-muted">The result, and where the backup is</span>
                   </span>
                   <Icon name="back" className="size-5 rotate-180 text-muted" />
                 </button>

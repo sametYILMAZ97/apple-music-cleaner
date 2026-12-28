@@ -164,6 +164,33 @@ test('songs I decide to keep after confirming are not deleted', async (t) => {
   assert.deepEqual(bridge.songs, songs.slice(1))
 })
 
+test('a half done song that I keep looks as before, also without the backup', async (t) => {
+  for (const starred of [true, false]) {
+    for (const crash of ['unstar', 'delete'] as const) {
+      for (const end of ['continue', 'cancel', 'cancel without backup']) {
+        // Without the backup nobody knows if the star was there.
+        if (end === 'cancel without backup' && (!starred || crash === 'unstar')) continue
+        const { songs, bridge, store, backupRoot } = setup(t)
+        songs[0].starred = bridge.songs[0].starred = starred
+        const works = bridge[crash]
+        bridge[crash] = async (id) => {
+          if (crash === 'unstar') await works.call(bridge, id)
+          throw new MusicError('no answer')
+        }
+        await runBatch(songs.slice(0, 1), { store, bridge, backupRoot, real: true, waitMs: 1 })
+        bridge[crash] = works
+        store.addReviewDecision('S0', 'keep', 'mac')
+        if (end === 'cancel without backup') rmSync(backupRoot, { recursive: true })
+        const id = store.unfinishedBatch()!
+        const report = end === 'continue' ? await run(id, { store, bridge, backupRoot, waitMs: 1 }) : await cancelBatch(id, { store, bridge })
+        const label = `${starred} ${crash} ${end}`
+        assert.deepEqual([report.status, report.problem, report.items[0].state], ['done', null, 'failed'], label)
+        assert.deepEqual(bridge.songs, songs, label)
+      }
+    }
+  }
+})
+
 test('stop ends the run between two songs', async (t) => {
   const { songs, bridge, store, backupRoot } = setup(t)
   for (const s of songs) store.addReviewDecision(s.id, 'remove', 'mac')

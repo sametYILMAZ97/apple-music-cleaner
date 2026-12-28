@@ -15,6 +15,7 @@ export type SessionView = {
   removed: number
   marked: number
   last: { songId: string; decision: string } | null
+  /** The next cards. Not all of them, because every swipe sends them again. */
   queue: Card[]
   /** Songs for another round with the same choice. Only counted when this round is finished. */
   more: number
@@ -118,7 +119,8 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
     const { queue, done, removed, lastRow } = replay(saved.songIds, saved.rows)
     // A song can leave the library while the app is open.
     const songs = queue.flatMap((id) => library.byId.get(id) ?? [])
-    return { id: saved.id, songs, done, removed, total: done + songs.length, lastRow }
+    // Undo can't bring back a song that is already deleted.
+    return { id: saved.id, songs, done, removed, total: done + songs.length, lastRow: lastRow && library.byId.has(lastRow.songId) ? lastRow : undefined }
   }
 
   /** Looks up previews before the cards are shown. */
@@ -160,7 +162,7 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
       // Kept songs would come back forever.
       more: s.songs.length || round.filter.group === 'kept' ? 0 : Math.min(round.size, buildDeck(library, store.verdicts(), round.filter).length),
       last: s.lastRow ? { songId: s.lastRow.songId, decision: s.lastRow.decision } : null,
-      queue: s.songs.map((song) => ({
+      queue: s.songs.slice(0, 50).map((song) => ({
         ...song,
         group: library.group(song.id),
         likedOn: library.seedById.get(song.id)?.likedOn ?? null,
@@ -348,7 +350,11 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
       return startRun(store.createBatch(songs, !real))
     },
 
-    'POST /api/run/continue': () => startRun(unfinished()),
+    'POST /api/run/continue'() {
+      const id = unfinished()
+      if (!store.realDeletion()) throw new HttpError(409, 'Deleting is off. Turn on "Allow deleting" on the start page first.')
+      return startRun(id)
+    },
 
     'POST /api/run/stop'() {
       stopping = running

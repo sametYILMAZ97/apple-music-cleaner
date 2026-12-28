@@ -15,7 +15,7 @@ export type Song = {
 
 /** The only door to the Music app. */
 export interface MusicBridge {
-  readLibrary(signal?: AbortSignal): Promise<Song[]>
+  readLibrary(): Promise<Song[]>
   /** One song by persistent ID, read from Music now. */
   find(id: string): Promise<Pick<Song, 'title' | 'artist' | 'starred'> | null>
   star(id: string): Promise<void>
@@ -91,8 +91,8 @@ export function createQueue() {
 export class OsascriptBridge implements MusicBridge {
   #enqueue = createQueue()
 
-  async readLibrary(signal?: AbortSignal) {
-    return toSongs(JSON.parse(await this.#run('read-library.js', [], signal)))
+  async readLibrary() {
+    return toSongs(JSON.parse(await this.#run('read-library.js', [])))
   }
 
   async find(id: string) {

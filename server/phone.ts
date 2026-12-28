@@ -30,8 +30,11 @@ export function createPhone(handle: RequestListener, port: number, address = lan
       const ip = address()
       if (!ip) throw new Error('This Mac has no Wi-Fi address. Connect it to Wi-Fi first.')
       const token = randomBytes(24).toString('base64url')
-      const isToken = (value: string | null | undefined) =>
-        value?.length === token.length && timingSafeEqual(Buffer.from(value), Buffer.from(token))
+      const isToken = (value: string | null | undefined) => {
+        // Counted in bytes: timingSafeEqual throws when they differ, and that would end the app.
+        const given = Buffer.from(value ?? '')
+        return given.length === token.length && timingSafeEqual(given, Buffer.from(token))
+      }
 
       let host = ''
       const next = createServer((req, res) => {

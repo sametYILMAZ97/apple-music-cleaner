@@ -68,6 +68,16 @@ export function writeBackup(root: string, songs: Song[], fullLibrary: Song[], st
   return dir
 }
 
+/** The whole library before the deletion. Undefined when there is no backup, or its folder is gone. */
+function readBackup(dir: string | null): Song[] | undefined {
+  const file = dir && join(dir, 'library.json')
+  return file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
+}
+
+/** True if the app took the star of this song. Without a backup only the saved state tells. */
+const lostStar = (item: ReportItem, backup: Song[] | undefined) =>
+  backup?.find((s) => s.id === item.songId)?.starred ?? item.state === 'unstarred'
+
 /** Music needs a moment to apply a change. False means it did not happen. */
 async function eventually(check: () => Promise<boolean>, waitMs: number) {
   for (const end = Date.now() + waitMs; ; await sleep(Math.min(250, waitMs))) {
@@ -92,7 +102,8 @@ export async function runBatch(batchId: number, { store, bridge, backupRoot, wai
 
   try {
     const before = await bridge.readLibrary()
-    if (!backupDir || !existsSync(join(backupDir, 'library.json'))) {
+    const backup = readBackup(backupDir)
+    if (!backup) {
       const ids = new Set(open.map((i) => i.songId))
       try {
         const dir = writeBackup(backupRoot, before.filter((s) => ids.has(s.id)), before, store)
@@ -135,7 +146,13 @@ export async function runBatch(batchId: number, { store, bridge, backupRoot, wai
         continue
       }
       if (store.verdicts().get(item.songId) !== 'remove') {
-        if (item.state === 'unstarred') await bridge.star(item.songId)
+        // Songs run one by one, so only the first open one can be half done.
+        if (index === 0 && !found.starred && lostStar(item, backup)) {
+          await bridge.star(item.songId)
+          await eventually(async () => (await bridge.find(item.songId))?.starred === true, waitMs)
+          // My own change, so the check must expect it.
+          for (const s of before) if (s.id === item.songId) s.starred = true
+        }
         set('failed', 'You decided to keep this song.')
         continue
       }
@@ -168,10 +185,9 @@ export async function cancelBatch(batchId: number, { store, bridge }: Pick<Optio
   const open = items.filter(isOpen)
   // Songs run one by one, so only the first open one can be half done.
   const first = open[0]
-  if (first && backupDir) {
-    const old: Song[] = JSON.parse(readFileSync(join(backupDir, 'library.json'), 'utf8'))
+  if (first) {
     const found = await bridge.find(first.songId)
-    if (found && !found.starred && old.find((s) => s.id === first.songId)?.starred) await bridge.star(first.songId)
+    if (found && !found.starred && lostStar(first, readBackup(backupDir))) await bridge.star(first.songId)
     if (!found && first.state === 'unstarred') {
       store.setItem(batchId, first.songId, 'deleted', null)
       open.shift()

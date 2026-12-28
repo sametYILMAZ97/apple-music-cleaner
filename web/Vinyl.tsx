@@ -88,7 +88,7 @@ export const Thumb = ({ id, art, broken, className = '' }: Song & { broken: bool
 )
 
 /** A record that breaks once. `turn` is how far it was turned before, in degrees. */
-export const Shatter = ({ id, art, small, turn: before = 0, onGone }: Song & { small?: boolean; turn?: number; onGone?: () => void }) => (
+export const Shatter = ({ id, art, turn: before = 0, onGone }: Song & { turn?: number; onGone?: () => void }) => (
   <div className="pointer-events-none absolute inset-0" aria-hidden>
     {PIECES.map(({ clip, angle, turn }, i) => {
       // The pieces turn with the record, but they always fall down.
@@ -115,7 +115,7 @@ export const Shatter = ({ id, art, small, turn: before = 0, onGone }: Song & { s
           }}
           onAnimationComplete={i === 0 ? onGone : undefined}
         >
-          <Vinyl id={id} art={art} small={small} />
+          <Vinyl id={id} art={art} />
         </motion.div>
       )
     })}
