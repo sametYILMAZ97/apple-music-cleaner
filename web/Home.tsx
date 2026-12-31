@@ -19,7 +19,7 @@ const GROUPS = [
 ] as const
 
 const STEPS = [
-  ['Listen', 'Each card plays a short part of one song.'],
+  ['Listen', 'Each record plays a short part of one song.'],
   ['Swipe', 'Right keeps the song. Left marks it for deletion.'],
   ['Check the list', 'Nothing is deleted until you look at the list and confirm.'],
 ] as const

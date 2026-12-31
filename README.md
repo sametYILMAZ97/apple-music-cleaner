@@ -24,7 +24,7 @@ npm start -- --fake
 
 ## How it works
 
-- **Preview:** each card plays a 30-second preview from the iTunes Search API. Songs without a preview play in Music. The search uses the Turkish store first, then the US store (see `server/clips.ts`).
+- **Preview:** each record plays a 30-second preview from the iTunes Search API. Songs without a preview play in Music. The search uses the Turkish store first, then the US store (see `server/clips.ts`).
 - **Test first:** until you press **Allow deleting**, the app only checks the marked songs and saves a backup. It asks once more before it deletes.
 - **Backup:** titles, artists, albums, lengths and Apple Music links are saved to `data/backups` before every run.
 - **Deletion:** one song at a time. The app removes the star, checks, deletes and checks again. Every 25 songs it compares the whole library, and it stops at the first unexpected result.
@@ -47,7 +47,7 @@ npm test
 npm run typecheck
 ```
 
-The pages use React, [Tailwind CSS](https://tailwindcss.com) and [Motion](https://motion.dev). Colours and shared styles are in `web/style.css`, buttons and other shared parts in `web/ui.tsx`.
+The pages use React, [Tailwind CSS](https://tailwindcss.com) and [Motion](https://motion.dev). The broken records fall with [Matter.js](https://brm.io/matter-js/), see `web/physics.ts`. Colours and shared styles are in `web/style.css`, buttons and other shared parts in `web/ui.tsx`.
 
 ## License
 

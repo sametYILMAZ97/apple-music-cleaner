@@ -3,19 +3,19 @@ import { useEffect, useRef, useState } from 'react'
 import type { Card as CardData, SessionView } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
 import { api, message, onChange, onPhone } from './api.ts'
+import { Crate, type CrateRef } from './Crate.tsx'
 import { Disc } from './Disc.tsx'
+import { Heap, type HeapRef } from './Heap.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
-import { LEAN, SwipeCard, type Lean, type Throw } from './SwipeCard.tsx'
+import { RETURN } from './physics.ts'
 import * as sound from './sound.ts'
+import { LEAN, Related, SwipeRecord, type Lean, type Throw } from './SwipeRecord.tsx'
 import { Bar, Button, calm, Playing, spring, Stat, Stats } from './ui.tsx'
-import { Shatter } from './Vinyl.tsx'
 
 type Leaving = { key: number; card: CardData; decision: Decision; from: Throw; turn: number }
-/** The place of the record when its card was removed. */
-type Broken = { key: number; card: CardData; left: number; top: number; size: number; turn: number; drift: number }
 
-/** What the server will answer, so the next card never waits for it. */
+/** What the server will answer, so the next record never waits for it. */
 function advance(s: SessionView, decision: Decision): SessionView {
   const [card, ...rest] = s.queue
   const last = { songId: card.id, decision }
@@ -23,7 +23,25 @@ function advance(s: SessionView, decision: Decision): SessionView {
   return { ...s, last, queue: rest, done: s.done + 1, removed: s.removed + (decision === 'remove' ? 1 : 0), marked: s.marked + (decision === 'remove' ? 1 : 0) }
 }
 
+/** Paints the cover without details. A CSS blur looks the same, but Safari calculates it again for every frame of the falling records. */
+const soften = (src: string) => (canvas: HTMLCanvasElement | null) => {
+  if (!canvas || canvas.dataset.src === src) return
+  canvas.dataset.src = src
+  const image = new Image()
+  image.onload = () => {
+    const c = canvas.getContext('2d')!
+    canvas.width = canvas.height = 256
+    c.imageSmoothingQuality = 'high'
+    c.drawImage(image, 0, 0, 5, 5)
+    // Bigger in small steps, or the five big pixels would show.
+    for (let size = 5; size < 256; size *= 1.5) c.drawImage(canvas, 0, 0, size, size, 0, 0, size * 1.5, size * 1.5)
+  }
+  image.src = src
+}
+
 const TAUGHT = 'swipes-explained'
+/** The column in the middle that stays free: as wide as the biggest record and a small margin. The crate uses the same number. */
+const COLUMN = 560
 
 const CHOICES = {
   remove: { label: 'Remove', hint: '←', size: 'size-18 text-2xl short:size-15', text: 'text-remove', fill: 'bg-remove' },
@@ -54,15 +72,15 @@ const Key = ({ children }: { children: string }) => <kbd className="font-sans te
 export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: () => void; onReview: () => void }) {
   const [session, setSession] = useState(first)
   const [leaving, setLeaving] = useState<Leaving[]>([])
-  const [broken, setBroken] = useState<Broken[]>([])
-  const [returning, setReturning] = useState<Decision | null>(null)
+  const [returning, setReturning] = useState<{ decision: Decision; waits: boolean } | null>(null)
   const [round, setRound] = useState(0)
   const [error, setError] = useState('')
   const [taught, setTaught] = useState(() => !!localStorage.getItem(TAUGHT))
   const now = sound.useSound()
   const pull = useMotionValue(0)
   const turn = useMotionValue(0)
-  const stage = useRef<HTMLDivElement>(null)
+  const heap = useRef<HeapRef>(null)
+  const crate = useRef<CrateRef>(null)
   const record = useRef<HTMLDivElement>(null)
   const lean = { remove: useMotionValue(0), keep: useMotionValue(0), later: useMotionValue(0) }
   const requests = useRef<Promise<unknown>>(Promise.resolve())
@@ -129,6 +147,26 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     sync('session', { again: true })
   }
 
+  /** Throws the record on the heap or into the crate. False when it has to leave in another way. */
+  function throwAway({ id, clip }: CardData, decision: Decision, from: Throw) {
+    if (decision === 'later' || !record.current) return false
+    const box = record.current.getBoundingClientRect()
+    const thrown = {
+      id,
+      art: clip?.artworkUrl,
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      size: record.current.offsetWidth,
+      // It leans while it is dragged.
+      turn: turn.get() + from.x / LEAN,
+    }
+    if (decision === 'keep') return crate.current!.put({ ...thrown, speed: Math.hypot(from.vx, from.vy) })
+    const home = { x: thrown.x - from.x, y: thrown.y - from.y }
+    // After a click or a key, the record first cracks.
+    heap.current!.drop({ ...thrown, kind: 'breaks', thrown: { x: from.vx, y: from.vy }, wait: from.vx ? 0 : 10, home })
+    return true
+  }
+
   function decide(decision: Decision, from: Throw = { x: 0, y: 0, vx: 0, vy: 0 }) {
     if (!card) return
     if (!taught) learned()
@@ -139,25 +177,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     animate(lean[decision], 0, { duration: 0.35, delay: 0.1 })
     setReturning(null)
     const key = nextKey.current++
-    setLeaving((l) => [...l, { key, card, decision, from, turn: turn.get() }])
-    if (decision === 'remove' && !calm() && stage.current && record.current) {
-      const area = stage.current.getBoundingClientRect()
-      const box = record.current.getBoundingClientRect()
-      const size = record.current.offsetWidth
-      const piece: Broken = {
-        key,
-        card,
-        size,
-        left: box.x + box.width / 2 - area.x - size / 2,
-        top: box.y + box.height / 2 - area.y - size / 2,
-        // The card leans while it is dragged.
-        turn: turn.get() + from.x / LEAN,
-        // The pieces keep a part of the speed.
-        drift: Math.max(-260, Math.min(-50, from.vx * 0.12)),
-      }
-      // At most three at once, so very fast swiping stays smooth.
-      setBroken((b) => [...b.slice(-2), piece])
-    }
+    if (!throwAway(card, decision, from)) setLeaving((l) => [...l, { key, card, decision, from, turn: turn.get() }])
     turn.jump(0)
     if (decision === 'later') setRound((r) => r + 1)
     setSession(advance(session, decision))
@@ -167,11 +187,16 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   function undo() {
     if (!session.last) return
     sound.stop()
-    setBroken([])
-    const { decision } = session.last
-    sync('undo', { songId: session.last.songId }, () => {
+    // Not twice on the screen, when it is still flying away.
+    setLeaving([])
+    const { songId, decision } = session.last
+    sync('undo', { songId }, () => {
       quiet.current = false
-      setReturning(decision as Decision)
+      crate.current?.take(songId)
+      const waits = !!heap.current?.recall(songId)
+      // The pieces come back upright.
+      if (waits) turn.jump(0)
+      setReturning({ decision: decision as Decision, waits })
       setRound((r) => r + 1)
     })
   }
@@ -229,27 +254,31 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   useEffect(() => {
     if (calm()) return
     const at = turn.get()
-    if (playing) return animate(turn, at + 360, { duration: 9, ease: 'linear', repeat: Infinity }).stop
+    if (playing) return animate(turn, at + 360, { duration: 9, ease: 'linear', repeat: Infinity, delay: returning?.waits ? RETURN / 60 : 0 }).stop
     return animate(turn, Math.round(at / 360) * 360, spring).stop
   }, [playing, cardKey])
 
   const glow = card?.clip?.artworkUrl?.replace('600x600bb', '120x120bb')
   return (
-    <main className="mx-auto flex h-dvh max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none [-webkit-touch-callout:none]">
+    // A turning or flying record must not make the page wider.
+    <div className="h-dvh overflow-clip">
+    <main className="mx-auto flex h-full max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none [-webkit-touch-callout:none]">
       <AnimatePresence>
         {glow && (
-          <motion.img
+          <motion.canvas
             key={glow}
-            src={glow}
-            alt=""
-            className="pointer-events-none fixed -inset-20 -z-1 size-[calc(100%+10rem)] max-w-none object-cover blur-[70px] saturate-150"
+            ref={soften(glow)}
+            className="pointer-events-none fixed inset-0 -z-1 size-full object-cover"
+            aria-hidden
             initial={{ opacity: 0 }}
-            animate={{ opacity: 0.35 }}
+            animate={{ opacity: 0.38 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.6 }}
           />
         )}
       </AnimatePresence>
+      <Heap ref={heap} gap={COLUMN} className="fixed inset-0 z-3 size-full" />
+      <Crate ref={crate} kept={session.done - session.removed} />
       <header className="flex items-center justify-between gap-4 text-center">
         <Button kind="round" onClick={onExit} aria-label="Back to the start page. Your place is saved." title="Back (Esc). Your place is saved.">
           <Icon name="back" />
@@ -272,38 +301,37 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
       <Bar value={session.done} max={session.total} label="Session progress" className="bg-white/15" />
 
       <motion.div
-        ref={stage}
         className="relative min-h-0 flex-1"
         initial={{ y: 70, scale: 0.9 }}
         animate={{ y: 0, scale: 1 }}
         transition={{ type: 'spring', bounce: 0.15, duration: 0.55 }}
       >
-        {next && <SwipeCard key={`${next.id}-${round}`} card={next} role="next" pull={pull} />}
-        {card && <SwipeCard key={cardKey} card={card} role="top" enterFrom={returning} pull={pull} turn={turn} record={record} onLean={onLean} onDecide={decide} />}
-        {leaving.map((l) => (
-          <SwipeCard
-            key={`leaving-${l.key}`}
-            card={l.card}
-            role="leaving"
-            leave={l}
-            turn={l.turn}
-            pull={pull}
-            onGone={() => setLeaving((list) => list.filter((x) => x !== l))}
-          />
-        ))}
-        {/* The record of the removed card breaks where it was. */}
-        {broken.map((b) => (
-          <motion.div
-            key={`broken-${b.key}`}
-            className="pointer-events-none absolute z-3"
-            style={{ left: b.left, top: b.top, width: b.size, height: b.size }}
-            initial={{ x: 0 }}
-            animate={{ x: b.drift }}
-            transition={{ duration: 0.95, ease: 'easeOut' }}
-          >
-            <Shatter id={b.card.id} art={b.card.clip?.artworkUrl} turn={b.turn} onGone={() => setBroken((list) => list.filter((x) => x !== b))} />
-          </motion.div>
-        ))}
+        {card && (
+          <div className="flex h-full flex-col gap-2">
+            {/* As big as the height allows. It may be wider than the buttons below, but not as wide as the free column. */}
+            <div className="flex min-h-0 flex-1 items-center justify-center @container-size">
+              <div className="relative size-[min(100cqh,100vw-2rem,33rem)] shrink-0">
+                {next && <SwipeRecord key={`${next.id}-${round}`} card={next} role="next" pull={pull} />}
+                <SwipeRecord key={cardKey} card={card} role="top" enterFrom={returning?.waits ? null : returning?.decision} waits={returning?.waits} pull={pull} turn={turn} record={record} onLean={onLean} onDecide={decide} />
+                {leaving.map((l) => (
+                  <SwipeRecord
+                    key={`leaving-${l.key}`}
+                    card={l.card}
+                    role="leaving"
+                    leave={l}
+                    turn={l.turn}
+                    pull={pull}
+                    onGone={() => setLeaving((list) => list.filter((x) => x !== l))}
+                  />
+                ))}
+              </div>
+            </div>
+            {/* Always the same height, so the records stay in one place. */}
+            <div key={card.id} className="h-11 shrink-0 snap-y overflow-y-auto px-1 *:*:snap-start">
+              <Related card={card} />
+            </div>
+          </div>
+        )}
         {card && !taught && (
           <motion.div
             className="absolute inset-0 z-4 grid place-content-center justify-items-center gap-6 rounded-4xl bg-ink/88 p-6 text-center"
@@ -311,7 +339,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
             animate={{ opacity: 1 }}
             transition={{ delay: 0.4 }}
           >
-            <h1 className="text-2xl font-bold tracking-tight">Swipe the card</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Throw the record</h1>
             <ul className="grid gap-4 text-left">
               {(
                 [
@@ -404,5 +432,6 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
         {card && (['remove', 'later', 'keep'] as const).map((d) => <Choice key={d} decision={d} lean={lean[d]} onClick={() => decide(d)} />)}
       </div>
     </main>
+    </div>
   )
 }

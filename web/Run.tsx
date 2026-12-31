@@ -4,10 +4,11 @@ import type { RunView } from '../server/app.ts'
 import type { ReportItem } from '../server/batch.ts'
 import { api, message } from './api.ts'
 import { Ring } from './Disc.tsx'
+import { Pile } from './Heap.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
-import { Button, calm, Notice, spring } from './ui.tsx'
-import { Pile, Shatter, Thumb, Vinyl } from './Vinyl.tsx'
+import { Button, Notice, spring } from './ui.tsx'
+import { Thumb, Vinyl } from './Vinyl.tsx'
 
 function List({ title, items, broken = false }: { title: string; items: ReportItem[]; broken?: boolean }) {
   if (!items.length) return null
@@ -42,6 +43,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
   const [tick, setTick] = useState(0)
   /** Records that already lie on the pile. They must not fall again on the result screen. */
   const seen = useRef(0)
+  const ring = useRef<HTMLDivElement>(null)
   useEffect(() => {
     seen.current = run?.items.filter((i) => i.state === 'deleted').length ?? 0
   }, [run])
@@ -90,7 +92,6 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
 
   if (run.status === 'running') {
     const current = open[0]
-    const last = deleted.at(-1)
     return (
       <main className="mx-auto grid max-w-md justify-items-center gap-5 px-5 pt-[max(2rem,env(safe-area-inset-top))] pb-8 text-center">
         <h1 className="text-2xl font-bold tracking-tight">{run.dry ? `Testing ${count(total)}…` : `Deleting ${count(total)}…`}</h1>
@@ -100,7 +101,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
         ) : (
           <>
             {/* The record of the song that goes now. It breaks when Music confirms, and the pieces land on the pile. */}
-            <div className="w-full max-w-64 short:max-w-48">
+            <div ref={ring} className="w-full max-w-64 short:max-w-48">
               <Ring value={total - open.length} max={total} label="Deletion progress">
                 {current && (
                   <motion.div
@@ -108,15 +109,10 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
                     className="absolute inset-[5.5%]"
                     initial={{ scale: 0.6, rotate: -90, opacity: 0 }}
                     animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                    transition={{ ...spring, delay: last ? 0.25 : 0 }}
+                    transition={{ ...spring, delay: deleted.length ? 0.25 : 0 }}
                   >
                     <Vinyl id={current.songId} art={current.artworkUrl} />
                   </motion.div>
-                )}
-                {last && !calm() && (
-                  <div key={`broken-${last.songId}`} className="absolute inset-[5.5%] z-1">
-                    <Shatter id={last.songId} art={last.artworkUrl} />
-                  </div>
                 )}
               </Ring>
             </div>
@@ -142,7 +138,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
               <b className="font-semibold text-remove">{deleted.length} deleted</b>
               {failed.length > 0 && `, ${failed.length} skipped`}, {open.length} left
             </p>
-            <Pile songs={deleted} total={total} seen={seen.current} wait={0.6} className="text-[0.62rem] sm:text-[0.8rem]" />
+            <Pile songs={deleted} total={total} seen={seen.current} ring={ring} />
             <p className="text-sm text-muted">Don't change your library in Music now. You can close this tab, but keep the app running.</p>
           </>
         )}

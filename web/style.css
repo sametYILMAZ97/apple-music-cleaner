@@ -27,13 +27,23 @@
 @custom-variant short (@media (max-height: 46rem));
 @custom-variant touch (@media (hover: none));
 
-/* Grooves and the light on them. */
+/* A record. The pictures come from pictures.ts. */
 @utility vinyl {
   border-radius: 50%;
-  background:
-    conic-gradient(from 20deg, #0000 0 8%, #ffffff2e 14%, #0000 21% 56%, #ffffff24 64%, #0000 72%),
-    repeating-radial-gradient(circle, #ffffff12 0 1px, #0000 1px 4px),
-    #161618;
+  background: var(--shine, none) center / cover, var(--grooves, none) center / cover, #0b0b0c;
+}
+/* The same in two layers, for a record that turns below a light that does not. */
+@utility grooves {
+  border-radius: 50%;
+  background: var(--grooves, none) center / cover, #0b0b0c;
+}
+@utility shine {
+  border-radius: 50%;
+  background: var(--shine, none) center / cover;
+}
+
+@utility wood {
+  background: var(--wood, none) 0 0 / 30rem auto, #6b4528;
 }
 
 @layer base {
