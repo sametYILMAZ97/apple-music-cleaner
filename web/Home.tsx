@@ -3,9 +3,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { HomeView } from '../server/app.ts'
 import { renderSVG } from 'uqr'
 import { api, message, onChange, onPhone } from './api.ts'
+import { Disc } from './Disc.tsx'
 import { MOST, Sleeve } from './Sleeves.tsx'
 import { Icon } from './Icon.tsx'
-import { Turntable } from './Turntable.tsx'
 import { Button, control, Count, Empty, field, Ledge, Notice, spring, Stat, Stats } from './ui.tsx'
 
 /** The groups come from the optional song list. */
@@ -139,21 +139,20 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
         </header>
 
         <div className="my-auto grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,1fr)_20rem] xl:gap-12">
-          {/* As big as its column, but a low window keeps it small enough for the albums below to stay in view. */}
-          <div className="mx-auto w-full xl:max-w-[max(24rem,58vh)]">
-          <Turntable value={first ? home.checked : home.songs - trusted} max={first ? home.checked + first : home.songs} label="Songs checked">
-            {open > 0 ? (
-              <>
-                <b className={`self-end font-display font-extrabold tracking-tighter ${open > 999 ? 'text-[clamp(1.5rem,2.6vw,2.2rem)]' : 'text-[clamp(1.75rem,3.3vw,2.8rem)]'}`}><Count value={open} /></b>
-                <span className="row-start-3 pt-1 text-[clamp(0.7rem,1vw,0.875rem)] font-semibold">{open === 1 ? 'song' : 'songs'} {first ? 'to check' : 'left'}</span>
-              </>
-            ) : (
-              <>
-                <Icon name="keep" className="size-12 self-end" draw />
-                <span className="row-start-3 pt-1 text-sm font-semibold">All checked</span>
-              </>
-            )}
-          </Turntable>
+          <div className="mx-auto w-full max-w-56 lg:max-w-80">
+            <Disc value={first ? home.checked : home.songs - trusted} max={first ? home.checked + first : home.songs} label="Songs checked">
+              {open > 0 ? (
+                <>
+                  <b className={`font-display font-extrabold tracking-tighter ${open > 999 ? 'text-4xl lg:text-5xl' : 'text-5xl lg:text-6xl'}`}><Count value={open} /></b>
+                  <span className="text-sm font-semibold">{open === 1 ? 'song' : 'songs'} {first ? 'to check' : 'left'}</span>
+                </>
+              ) : (
+                <>
+                  <Icon name="keep" className="size-16" draw />
+                  <span className="font-semibold">All checked</span>
+                </>
+              )}
+            </Disc>
           </div>
 
           <section className="grid gap-6">

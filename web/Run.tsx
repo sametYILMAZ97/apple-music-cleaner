@@ -100,7 +100,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
           <p className="text-muted">Nothing gets deleted.</p>
         ) : (
           <>
-            {/* The record of the song that goes now. It breaks when Music confirms, and the pieces land on the pile. */}
+            {/* The record of the song that goes now. When Music confirms, it falls on the pile and breaks there. */}
             <div ref={ring} className="w-full max-w-64 short:max-w-48">
               <Ring value={total - open.length} max={total} label="Deletion progress">
                 {current && (

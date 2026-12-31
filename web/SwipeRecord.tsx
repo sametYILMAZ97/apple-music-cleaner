@@ -6,7 +6,7 @@ import { Icon } from './Icon.tsx'
 import { RETURN } from './physics.ts'
 import * as sound from './sound.ts'
 import { Button, calm } from './ui.tsx'
-import { Cracks, Vinyl } from './Vinyl.tsx'
+import { Vinyl } from './Vinyl.tsx'
 
 export type Throw = { x: number; y: number; vx: number; vy: number }
 
@@ -90,12 +90,6 @@ export function SwipeRecord({ card, role, enterFrom, waits, leave, turn = 0, rec
   const rotate = useTransform(x, (v) => (calm() ? 0 : v / LEAN))
   const scale = useTransform(depth, [0, 1], [1, 0.94])
   const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; trail: [number, number, number][] } | null>(null)
-
-  // Pulling it towards "Remove" cracks it. It breaks when it hits something, see physics.ts.
-  const cracks = useTransform(() => {
-    const lean = leaning(x.get(), y.get())
-    return lean.decision === 'remove' ? lean.strength : 0
-  })
 
   const report = () => role === 'top' && onLean?.(leaning(x.get(), y.get()))
   useMotionValueEvent(x, 'change', report)
@@ -196,9 +190,7 @@ export function SwipeRecord({ card, role, enterFrom, waits, leave, turn = 0, rec
         animate={{ opacity: 1 }}
         transition={{ delay: RETURN / 60, duration: 0 }}
       >
-        <Vinyl id={card.id} art={card.clip?.artworkUrl} turn={turn}>
-          <Cracks open={cracks} />
-        </Vinyl>
+        <Vinyl id={card.id} art={card.clip?.artworkUrl} turn={turn} />
         {/* The text is on the record, but it does not turn with it. The sizes follow the record. */}
         <div className="absolute inset-0 text-center leading-tight text-balance [text-shadow:0_1px_3px_#000,0_0_14px_#000]">
           <div className="absolute inset-x-[20%] top-[5%] flex h-[19%] flex-col justify-end text-[max(0.75rem,3.4cqw)] text-paper/80">

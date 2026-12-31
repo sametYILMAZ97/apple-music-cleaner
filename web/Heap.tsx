@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from 'react'
-import { CRACKS, Heap as Physics, IN_BOX, type Drop, type Piece } from './physics.ts'
+import { Heap as Physics, IN_BOX, type Drop, type Piece } from './physics.ts'
 import { grooves, LABEL, shine } from './pictures.ts'
 import { calm, Ledge } from './ui.tsx'
 import { hue } from './Vinyl.tsx'
@@ -43,16 +43,11 @@ function label(id: string, art: string | null | undefined, late: () => void) {
 
 const ROUND = new Path2D()
 ROUND.arc(0, 0, 0.5, 0, Math.PI * 2)
-const LINES = new Path2D(CRACKS.map((crack) => `M${crack.map(([x, y]) => `${x / 100 - 0.5} ${y / 100 - 0.5}`).join('L')}`).join(''))
-const shapes = new Map<Piece['outline'], Path2D>()
+/** Not kept: every record breaks in its own way, and a piece is cut out only once. */
 function shapeOf(outline: NonNullable<Piece['outline']>) {
-  let shape = shapes.get(outline)
-  if (!shape) {
-    shape = new Path2D()
-    for (const { x, y } of outline) shape.lineTo(x, y)
-    shape.closePath()
-    shapes.set(outline, shape)
-  }
+  const shape = new Path2D()
+  for (const { x, y } of outline) shape.lineTo(x, y)
+  shape.closePath()
   return shape
 }
 
@@ -102,9 +97,10 @@ export function Heap({ ref, gap = 0, size, className }: { ref: Ref<HeapRef>; gap
       for (const p of heap.pieces) if (!painted.has(p)) paint(c, p, sharp)
     }
     /** A record or a piece, upright and with its middle at 0. Without the light for a turned one, which is added later. */
-    function shade(c: CanvasRenderingContext2D, { outline, drop }: Piece, s: number, lit: boolean) {
+    function shade(c: CanvasRenderingContext2D, { outline, drop }: Piece, s: number, lit: boolean, turn = 0) {
       const shape = outline ? shapeOf(outline) : ROUND
-      // Its shadow, and its side: a record is about 2 mm thick.
+      // Its shadow, and its side: a record is about 2 mm thick. They stay below a record that spins.
+      c.rotate(-turn)
       c.translate(0, 0.03)
       c.fillStyle = '#0006'
       c.fill(shape)
@@ -112,15 +108,18 @@ export function Heap({ ref, gap = 0, size, className }: { ref: Ref<HeapRef>; gap
       c.fillStyle = '#3a3a3f'
       c.fill(shape)
       c.translate(0, -0.012)
+      c.rotate(turn)
       c.save()
       c.clip(shape)
       c.drawImage(grooves, -0.5, -0.5, 1, 1)
       c.drawImage(pictures.get(drop.id)!, -LABEL, -LABEL, LABEL * 2, LABEL * 2)
       if (lit) c.drawImage(shine, -0.5, -0.5, 1, 1)
       c.restore()
-      c.lineWidth = (outline ? 0.7 : 1.4) / s
-      c.strokeStyle = outline ? '#ffffff40' : '#000'
-      c.stroke(outline ? shape : LINES)
+      // The broken edge catches the light. A whole record has no cracks: it breaks when it hits something.
+      if (!outline) return
+      c.lineWidth = 0.7 / s
+      c.strokeStyle = '#ffffff40'
+      c.stroke(shape)
     }
 
     // Cutting a piece out of the record is slow, and a heap has hundreds of pieces. So every piece is cut out once, into a small picture of its own.
@@ -158,7 +157,7 @@ export function Heap({ ref, gap = 0, size, className }: { ref: Ref<HeapRef>; gap
         return c.drawImage(picture, x, y, width, height)
       }
       // The whole record: the lamp does not turn with it, so the light runs over it.
-      shade(c, piece, s, false)
+      shade(c, piece, s, false, body.angle)
       c.save()
       c.clip(ROUND)
       c.rotate(-body.angle)
@@ -173,14 +172,12 @@ export function Heap({ ref, gap = 0, size, className }: { ref: Ref<HeapRef>; gap
       for (; late >= 1000 / 60; late -= 1000 / 60) heap.step()
       draw()
       frame = heap.resting ? 0 : requestAnimationFrame(loop)
-      if (heap.resting) {
-        const used = new Set(heap.pieces.map((p) => p.drop.id))
-        for (const id of pictures.keys()) if (!used.has(id)) pictures.delete(id)
-      }
     }
     function wake() {
       if (calm()) {
         heap.settle()
+        // A piece that lay still can lie somewhere else now, and it sleeps again.
+        stale = true
         return draw()
       }
       if (frame) return
@@ -213,6 +210,9 @@ export function Heap({ ref, gap = 0, size, className }: { ref: Ref<HeapRef>; gap
       drop({ art, ...drop }) {
         const at = node.getBoundingClientRect()
         const home = drop.home && { x: drop.home.x - at.x, y: drop.home.y - at.y }
+        // The labels of the records that are gone. Here, and not when the heap rests: in a long deletion it never does.
+        const used = new Set(heap.pieces.map((p) => p.drop.id))
+        for (const id of pictures.keys()) if (!used.has(id)) pictures.delete(id)
         pictures.set(
           drop.id,
           label(drop.id, art, () => {
@@ -246,7 +246,7 @@ export function Heap({ ref, gap = 0, size, className }: { ref: Ref<HeapRef>; gap
 
 const HEIGHT = 240
 
-/** The deleted records. New ones break in the `ring`, or fall in from above and break when they land. The first `seen` lie there already. */
+/** The deleted records. New ones fall from the `ring`, or from above, and break when they land. The first `seen` lie there already. */
 export function Pile({ songs, total, seen, ring }: { songs: { songId: string; artworkUrl: string | null }[]; total: number; seen: number; ring?: RefObject<HTMLElement | null> }) {
   const heap = useRef<HeapRef>(null)
   const dropped = useRef(0)
@@ -265,8 +265,9 @@ export function Pile({ songs, total, seen, ring }: { songs: { songId: string; ar
       const lies = first + n < seen
       const x = place.x + size / 2 + Math.random() * (place.width - size)
       const late = Math.max(0, first + n - Math.max(first, seen)) * 7
-      if (circle && !lies) heap.current!.drop({ id, art, kind: 'broken', x: circle.x + circle.width / 2, y: circle.y + circle.height / 2, size: circle.width * 0.89, turn: 0, wait: 10 + late })
-      else heap.current!.drop({ id, art, kind: 'breaks', x, y: Math.max(0, place.bottom - innerHeight) - size, size, turn: Math.random() * 360, wait: lies ? n * 3 : 10 + late })
+      // Out of the ring it leaves whole, as big as it was there, and is thrown to its place on the pile.
+      if (circle && !lies) heap.current!.drop({ id, art, x: circle.x + circle.width / 2, y: circle.y + circle.height / 2, size: circle.width * 0.89, turn: 0, thrown: { x: 0, y: 0 }, wait: late })
+      else heap.current!.drop({ id, art, x, y: Math.max(0, place.bottom - innerHeight) - size, size, turn: Math.random() * 360, wait: lies ? n * 3 : late })
       if (first + n === seen - 1) heap.current!.settle()
     })
   }, [songs.length])

@@ -162,8 +162,8 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     }
     if (decision === 'keep') return rack.current!.put({ ...thrown, speed: Math.hypot(from.vx, from.vy) })
     const home = { x: thrown.x - from.x, y: thrown.y - from.y }
-    // After a click or a key, the record first cracks.
-    heap.current!.drop({ ...thrown, kind: 'breaks', thrown: { x: from.vx, y: from.vy }, wait: from.vx ? 0 : 10, home })
+    // It leaves whole, also after a click or a key. It breaks where it hits the heap.
+    heap.current!.drop({ ...thrown, thrown: { x: from.vx, y: from.vy }, home })
     return true
   }
 
@@ -193,7 +193,8 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     sync('undo', { songId }, () => {
       quiet.current = false
       rack.current?.take(songId)
-      const waits = !!heap.current?.recall(songId)
+      // With reduced motion they are back at once.
+      const waits = !!heap.current?.recall(songId) && !calm()
       // The pieces come back upright.
       if (waits) turn.jump(0)
       setReturning({ decision: decision as Decision, waits })
