@@ -47,7 +47,7 @@ npm test
 npm run typecheck
 ```
 
-The pages use React, [Tailwind CSS](https://tailwindcss.com) and [Motion](https://motion.dev). The broken records fall with [Matter.js](https://brm.io/matter-js/), see `web/physics.ts`. Colours and shared styles are in `web/style.css`, buttons and other shared parts in `web/ui.tsx`.
+The pages use React, [Tailwind CSS](https://tailwindcss.com) and [Motion](https://motion.dev). The broken records fall with [Matter.js](https://brm.io/matter-js/), see `web/physics.ts`. Headings use the font [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License), which comes from npm. Colours and shared styles are in `web/style.css`, buttons and other shared parts in `web/ui.tsx`.
 
 ## License
 

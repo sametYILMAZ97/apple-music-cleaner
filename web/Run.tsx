@@ -17,9 +17,9 @@ function List({ title, items, broken = false }: { title: string; items: ReportIt
       <h2 className="text-xl font-semibold tracking-tight">
         {title} <span className="font-normal text-muted">{items.length}</span>
       </h2>
-      <ul className="mt-1 divide-y divide-line wrap-anywhere">
+      <ul className="mt-1 grid gap-x-12 wrap-anywhere lg:grid-cols-2">
         {items.map((i) => (
-          <li key={i.songId} className="flex items-center gap-4 py-3">
+          <li key={i.songId} className="flex items-center gap-4 border-b border-line py-3">
             <span className="relative size-12 shrink-0">
               <Thumb id={i.songId} art={i.artworkUrl} broken={broken} />
             </span>
@@ -143,7 +143,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
           </>
         )}
         {/* Always in reach, also in a low window. */}
-        <div className="sticky bottom-0 z-2 w-full bg-linear-to-b from-transparent to-ink to-35% pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="sticky bottom-0 z-2 w-full bg-linear-to-b from-transparent to-room to-35% pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button className="min-h-14 w-full" onClick={() => act('run/stop')} disabled={busy || run.stopping}>
             {run.stopping ? 'Stopping after this song…' : 'Stop'}
           </Button>
@@ -157,12 +157,12 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
     ? run.dry ? 'Test stopped' : 'Deletion stopped'
     : run.dry ? 'Test finished' : deleted.length ? `${count(deleted.length)} deleted` : 'No songs deleted'
   return (
-    <main className="mx-auto grid max-w-2xl gap-6 overflow-x-clip px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8">
+    <main className="mx-auto grid max-w-2xl gap-6 overflow-x-clip px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8 lg:max-w-5xl lg:px-10 lg:pt-6">
       <header className="flex items-center gap-4">
         <Button kind="round" onClick={onExit} aria-label="Back">
           <Icon name="back" />
         </Button>
-        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
       </header>
       {error && (
         <Notice key={error}>
@@ -217,7 +217,7 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
       )}
 
       {!run.dry && !stopped && (
-        <Button kind="primary" onClick={onExit}>
+        <Button kind="primary" className="sm:justify-self-center sm:px-16" onClick={onExit}>
           Back to the start page
         </Button>
       )}

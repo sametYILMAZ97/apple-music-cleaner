@@ -1,9 +1,13 @@
 @import 'tailwindcss';
+/* Headings and numbers. The text stays in the font of the system. */
+@import '@fontsource-variable/bricolage-grotesque/wght.css';
 
 @theme {
   --color-ink: #000;
-  --color-sleeve: #151517;
-  --color-raised: #26262a;
+  /* The room: a shop at night. */
+  --color-room: #0b0908;
+  --color-sleeve: #181513;
+  --color-raised: #2a2623;
   --color-line: #ffffff21;
   --color-paper: #f7f6f4;
   --color-muted: #a6a6b0;
@@ -12,6 +16,7 @@
   --color-later: #b0b9ff;
   --color-warn: #ffd28a;
   --font-sans: system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
   --animate-bar: bar 900ms ease-in-out infinite alternate;
   --animate-turn: turn 4s linear infinite;
 
@@ -46,11 +51,19 @@
   background: var(--wood, none) 0 0 / 30rem auto, #6b4528;
 }
 
+/* A panel that lies on the counter: a little lighter than the room, with light on its upper edge. */
+@utility panel {
+  border-radius: var(--radius-3xl);
+  background: linear-gradient(#ffffff0d, #ffffff05), var(--color-sleeve);
+  box-shadow: inset 0 1px 0 #ffffff14, 0 10px 30px #0006;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
     interpolate-size: allow-keywords;
-    background: var(--color-ink);
+    /* A warm lamp above the counter. On the root, so the coloured light of the swipe screen can lie on top of it. */
+    background: radial-gradient(120% 75% at 50% -10%, #2a1f17, #130f0c 45%, var(--color-room) 80%) fixed, var(--color-room);
     color: var(--color-paper);
   }
   html,
@@ -60,6 +73,10 @@
     touch-action: manipulation;
   }
   body { overflow-x: hidden; }
+  h1,
+  h2 {
+    font-family: var(--font-display);
+  }
   button { cursor: pointer; touch-action: manipulation; }
   button:disabled { cursor: default; }
   :focus-visible { outline: 3px solid var(--color-later); outline-offset: 3px; }

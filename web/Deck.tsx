@@ -11,7 +11,7 @@ import { count } from './Review.tsx'
 import { RETURN } from './physics.ts'
 import * as sound from './sound.ts'
 import { LEAN, Related, SwipeRecord, type Lean, type Throw } from './SwipeRecord.tsx'
-import { Bar, Button, calm, Playing, spring, Stat, Stats } from './ui.tsx'
+import { Bar, Button, calm, Playing, Shelf, spring, Stat, Stats } from './ui.tsx'
 
 type Leaving = { key: number; card: CardData; decision: Decision; from: Throw; turn: number }
 
@@ -262,7 +262,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   return (
     // A turning or flying record must not make the page wider.
     <div className="h-dvh overflow-clip">
-    <main className="mx-auto flex h-full max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none [-webkit-touch-callout:none]">
+    <main className="mx-auto flex h-full max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none min-[1000px]:pb-11 [-webkit-touch-callout:none]">
       <AnimatePresence>
         {glow && (
           <motion.canvas
@@ -277,7 +277,8 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
           />
         )}
       </AnimatePresence>
-      <Heap ref={heap} gap={COLUMN} className="fixed inset-0 z-3 size-full" />
+      <Heap ref={heap} gap={COLUMN} className="fixed inset-x-0 top-0 z-3 h-full w-full min-[1000px]:h-[calc(100%-1.75rem)]" />
+      <Shelf className="fixed inset-x-0 bottom-0 z-2 max-[1000px]:hidden" />
       <Crate ref={crate} kept={session.done - session.removed} />
       <header className="flex items-center justify-between gap-4 text-center">
         <Button kind="round" onClick={onExit} aria-label="Back to the start page. Your place is saved." title="Back (Esc). Your place is saved.">

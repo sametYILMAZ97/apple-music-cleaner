@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from 'react'
 import { CRACKS, Heap as Physics, IN_BOX, type Drop, type Piece } from './physics.ts'
 import { grooves, LABEL, shine } from './pictures.ts'
-import { calm } from './ui.tsx'
+import { calm, Shelf } from './ui.tsx'
 import { hue } from './Vinyl.tsx'
 
 type Art = { art?: string | null }
@@ -203,9 +203,10 @@ export function Pile({ songs, total, seen, ring }: { songs: { songId: string; ar
   }, [songs.length])
 
   return (
-    <div ref={box} className="relative mx-auto w-full max-w-[26rem]" style={{ height }}>
+    <div ref={box} className="relative mx-auto mb-7 w-full max-w-[26rem]" style={{ height }}>
       {/* Higher than its place, so the records are seen on their way down. */}
       <Heap ref={heap} size={size} className="absolute bottom-0 left-0 z-1 h-dvh w-full" />
+      <Shelf className="absolute -inset-x-6 top-full rounded-b-md" />
     </div>
   )
 }

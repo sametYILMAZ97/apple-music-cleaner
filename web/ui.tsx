@@ -7,9 +7,9 @@ export const spring = { type: 'spring', bounce: 0, duration: 0.4 } as const
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const KINDS = {
-  primary: 'min-h-14 rounded-full bg-paper px-6 font-semibold text-ink',
-  danger: 'min-h-14 rounded-full bg-remove px-6 font-semibold text-ink',
-  quiet: 'min-h-12 rounded-full bg-raised px-5',
+  primary: 'min-h-14 rounded-full bg-paper px-6 font-semibold text-ink shadow-[inset_0_-3px_0_#0000001f,0_8px_20px_#0006]',
+  danger: 'min-h-14 rounded-full bg-remove px-6 font-semibold text-ink shadow-[inset_0_-3px_0_#0000001f,0_8px_20px_#0006]',
+  quiet: 'min-h-12 rounded-full bg-raised px-5 inset-shadow-[0_1px_0_#ffffff14]',
   round: 'grid size-12 shrink-0 place-items-center rounded-full bg-raised/80',
   bare: '',
 }
@@ -94,6 +94,16 @@ export const Empty = ({ icon, title, children }: { icon?: IconName; title: strin
     <h2 className="mt-2 text-2xl font-semibold tracking-tight">{title}</h2>
     {children}
   </section>
+)
+
+/** A wooden board, seen from the front. Crates and broken records are on it. */
+/** `className` places it. */
+export const Shelf = ({ className = 'relative' }: { className?: string }) => (
+  <div className={`wood h-7 shadow-[0_-10px_30px_#0009] ${className}`} aria-hidden>
+    <span className="absolute inset-0 bg-linear-to-b from-transparent to-black/55" />
+    {/* Its upper face. */}
+    <span className="absolute inset-x-0 top-0 h-2 border-b border-[#2a170b]/80 bg-[#c2925f] inset-shadow-[0_1px_0_#fff3e0b3]" />
+  </div>
 )
 
 /** Moves only while something plays. */

@@ -13,7 +13,7 @@ const PORT = Number(process.env.PORT ?? 4870)
 const URL_ = `http://127.0.0.1:${PORT}`
 const openBrowser = () => process.argv.includes('--no-open') || execFile('open', [URL_])
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 const dist = new URL('../dist/', import.meta.url)
 const files = new Map(
   readdirSync(dist, { recursive: true, withFileTypes: true })
