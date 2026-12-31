@@ -126,7 +126,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
           <p className="text-sm text-muted max-lg:hidden">Your Apple Music library, one record at a time</p>
         </header>
 
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,25.5rem)_minmax(0,1fr)_18rem] lg:items-center lg:gap-8 xl:grid-cols-[minmax(0,25.5rem)_minmax(0,1fr)_20rem] xl:gap-12">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[minmax(0,25.5rem)_minmax(0,1fr)_20rem] xl:gap-12">
           <Turntable value={first ? home.checked : home.songs - trusted} max={first ? home.checked + first : home.songs} label="Songs checked">
             {open > 0 ? (
               <>
@@ -230,9 +230,9 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
             </Stats>
           </section>
 
-          <div className="grid gap-6 lg:self-start">
+          <div className="grid gap-6 lg:col-span-2 lg:grid-cols-2 lg:items-start xl:col-span-1 xl:grid-cols-1 xl:self-start">
             {beginner && (
-              <ol className="grid gap-3 lg:order-last">
+              <ol className="grid gap-3 xl:order-last">
                 {STEPS.map(([title, text], i) => (
                   <li key={title} className="flex items-center gap-4">
                     <span className="grid size-10 shrink-0 place-items-center rounded-full bg-raised font-display text-lg font-bold">{i + 1}</span>

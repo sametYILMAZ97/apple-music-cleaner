@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Heap, IN_BOX, type Drop } from '../web/physics.ts'
+import { Heap, IN_BOX, PIECES, type Drop } from '../web/physics.ts'
 
 const WIDTH = 1440
 const HEIGHT = 900
@@ -21,7 +21,7 @@ test('a thrown record breaks on the left and stays there, slow or fast, in every
     heap.settle()
     assert.ok(heap.resting, 'the heap comes to rest, so the page stops drawing')
     const records = new Set(heap.pieces.map((p) => p.drop.id))
-    assert.equal(heap.pieces.length, records.size * 7, 'all are broken and no piece is lost')
+    assert.equal(heap.pieces.length, records.size * PIECES, 'all are broken and no piece is lost')
     assert.ok(records.has('r4') && records.size >= 4)
     for (const { body } of heap.pieces) assert.ok(body.position.x > 0 && body.position.x < (width - GAP) / 2 && body.position.y < height)
   }
@@ -36,7 +36,7 @@ test('undo brings all pieces back to the card and then removes them', () => {
   heap.recall('a')
   run(heap, 24)
   const back = heap.pieces.filter((p) => p.drop.id === 'a')
-  assert.equal(back.length, 7)
+  assert.equal(back.length, PIECES)
   for (const p of back) {
     assert.ok(Math.hypot(p.body.position.x - 700 - p.middle.x * 400, p.body.position.y - 310 - p.middle.y * 400) < 1)
     assert.ok(Math.abs(Math.sin(p.body.angle)) < 0.01)
@@ -53,7 +53,7 @@ test('an old record makes room, and on a phone nothing stays', () => {
     run(heap, 5)
   }
   heap.settle()
-  assert.ok(heap.pieces.length < 20 * 7)
+  assert.ok(heap.pieces.length <= IN_BOX * PIECES)
   assert.ok(heap.pieces.some((p) => p.drop.id === 'k59') && !heap.pieces.some((p) => p.drop.id === 'k0'))
 
   const phone = new Heap(GAP)
@@ -61,7 +61,7 @@ test('an old record makes room, and on a phone nothing stays', () => {
   assert.equal(phone.piles, false)
   phone.drop(record('a', { x: 187 }))
   run(phone, 30)
-  assert.equal(phone.pieces.length, 7, 'it breaks at the edge')
+  assert.equal(phone.pieces.length, PIECES, 'it breaks at the edge')
   phone.settle()
   assert.equal(phone.pieces.length, 0)
 })
@@ -71,10 +71,10 @@ test('a deleted record breaks when it lands, and a smaller window keeps the heap
   heap.resize(400, 800)
   for (let i = 0; i < IN_BOX; i++) heap.drop(record(`d${i}`, { thrown: undefined, x: 30 + ((i * 83) % 340), y: -60, size: 50, wait: i * 3 }))
   heap.settle()
-  assert.equal(heap.pieces.length, IN_BOX * 7)
+  assert.equal(heap.pieces.length, IN_BOX * PIECES)
   heap.resize(400, 500)
   heap.settle()
-  assert.equal(heap.pieces.length, IN_BOX * 7)
+  assert.equal(heap.pieces.length, IN_BOX * PIECES)
   assert.ok(heap.pieces.every((p) => p.body.bounds.max.y < 510))
 })
 

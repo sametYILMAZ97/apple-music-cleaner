@@ -30,18 +30,47 @@ export const CRACKS = RAYS.map((ray, i): Point[] => {
   return [HIT, ...steps.map((s, n) => from(HIT, ray + (Math.sin(i * 5.3 + n * 2.4) * 5) / (0.45 + s * 1.6), s * reach)), from(HIT, ray, reach)]
 })
 
-/** Neighbours share the same crack, so the pieces fit together before they move. In parts of the record size, 0 is its middle. */
-const SHAPES = RAYS.map((start, i) => {
+const far = ([x, y]: Point) => Math.hypot(x - HIT[0], y - HIT[1])
+
+/**
+ * The pieces of one wedge between two cracks, from the hit to the edge. A wedge breaks across at two places, and its outer part once more along the middle.
+ * Neighbours share every line, so the pieces fit together before they move. `corners` is how round the outer edge is.
+ */
+function wedge(i: number, corners: number): Point[][] {
   const next = (i + 1) % RAYS.length
-  const end = RAYS[next] > start ? RAYS[next] : RAYS[next] + 360
-  const outline = (corners: number) => {
-    const edge = Array.from({ length: corners - 1 }, (_, n) => start + ((end - start) * (n + 1)) / corners)
-    return [...CRACKS[i], ...edge.map((d) => from(HIT, d, toEdge(d))), ...CRACKS[next].slice(1).reverse()].map(([x, y]) => ({ x: x / 100 - 0.5, y: y / 100 - 0.5 }))
-  }
+  const [start, end] = [RAYS[i], RAYS[next] > RAYS[i] ? RAYS[next] : RAYS[next] + 360]
+  const [left, right] = [CRACKS[i], CRACKS[next]]
+  const middle = (start + end) / 2
+  // Not at the same height in every wedge.
+  const [low, high] = [2 + (i % 3), 5 + ((i * 2) % 3)]
+  /** The bend in the line that goes across at point `n` of both cracks. */
+  const bend = (n: number) => from(HIT, middle + Math.sin(i * 3.1 + n) * 4, ((far(left[n]) + far(right[n])) / 2) * (1 + 0.1 * Math.sin(i * 1.7 + n * 2.3)))
+  const [inner, outer] = [bend(low), bend(high)]
+  const rim = from(HIT, middle, toEdge(middle))
+  const split = from(HIT, middle + Math.cos(i * 2.9) * 3, (far(outer) + far(rim)) / 2)
+  const arc = (a: number, b: number) => Array.from({ length: corners - 1 }, (_, n) => a + ((b - a) * (n + 1)) / corners).map((d) => from(HIT, d, toEdge(d)))
+  return [
+    [HIT, ...left.slice(1, low + 1), inner, ...right.slice(1, low + 1).reverse()],
+    [...left.slice(low, high + 1), outer, ...right.slice(low, high + 1).reverse(), inner],
+    [...left.slice(high), ...arc(start, middle), rim, split, outer],
+    [outer, split, rim, ...arc(middle, end), ...right.slice(high).reverse()],
+  ]
+}
+
+/** In parts of the record size, 0 is its middle. */
+const sized = (shape: Point[]) => shape.map(([x, y]) => ({ x: x / 100 - 0.5, y: y / 100 - 0.5 }))
+
+const SHAPES = RAYS.flatMap((_, i) => {
   // Few corners are enough to fall. To the eye, the edge must be round.
-  const solid = Vertices.hull(outline(5) as Matter.Vertex[])
-  return { outline: outline(24), solid, middle: Vertices.centre(solid) }
+  const rough = wedge(i, 3)
+  return wedge(i, 12).map((shape, n) => {
+    // The engine wants shapes without dents.
+    const solid = Vertices.hull(sized(rough[n]) as Matter.Vertex[])
+    return { outline: sized(shape), solid, middle: Vertices.centre(solid) }
+  })
 })
+/** So many pieces has a broken record. */
+export const PIECES = SHAPES.length
 
 /** `x` and `y` are the middle of the record, `turn` is in degrees. */
 export type Place = { x: number; y: number; size: number; turn: number }
@@ -76,8 +105,10 @@ const WALL = 400
 const REACH = 70
 /** Steps of 1/60 second until the pieces are back on the card. */
 export const RETURN = 24
+/** More pieces than this at once would be slow. */
+const MOST = 280
 /** So many records are in one box. */
-export const IN_BOX = 40
+export const IN_BOX = Math.floor(MOST / PIECES)
 
 /** Records that fly, break and heap up. It knows nothing about the page, so a test can run it. */
 export class Heap {
@@ -189,7 +220,7 @@ export class Heap {
 
   /** The oldest records fall out through the floor. */
   #makeRoom() {
-    const most = !this.#gap ? IN_BOX : Math.max(4, Math.floor((this.#room * this.#height * 0.45) / this.size ** 2))
+    const most = !this.#gap ? IN_BOX : Math.min(IN_BOX, Math.max(4, Math.floor((this.#room * this.#height * 0.45) / this.size ** 2)))
     const records = [...new Set(this.pieces.filter((p) => p.state !== 'leaving' && p.state !== 'returning').map((p) => p.drop))]
     const old = new Set(records.slice(0, -most))
     if (!old.size) return
@@ -262,10 +293,19 @@ export class Heap {
         return { x: velocity.x * 0.6 + out.x, y: Math.min(0, velocity.y) * 0.6 + out.y - 1.5 }
       })
       // They are where they belong, also when a corner is still inside a wall.
-      for (const piece of this.pieces.slice(-SHAPES.length)) {
+      for (const piece of this.pieces.slice(-PIECES)) {
         piece.state = 'lying'
         piece.body.collisionFilter.mask = ALL
       }
+    }
+    // A small piece that is pushed hard can end up inside a wall. Put it back. Lying on the floor, a piece is always a little inside it: that stays.
+    const inside = (depth: number) => (depth > 4 ? depth : 0)
+    for (const { body, state } of this.pieces) {
+      if (state !== 'lying') continue
+      const { min, max } = body.bounds
+      const x = inside(-min.x) - inside(max.x - this.#end)
+      const y = this.piles ? -inside(max.y - this.#height) : 0
+      if (x || y) Body.translate(body, { x, y })
     }
     this.#still = this.pieces.every((p) => p.state === 'lying' && !p.wait && p.body.isSleeping)
   }
