@@ -135,10 +135,6 @@ export function Turntable({ value, max, label, children }: { value: number; max:
                   <circle cx={x} cy="29" r="10" fill="url(#tt-button)" />
                 </g>
               ))}
-              {/* The name is engraved where the maker's would be. */}
-              <text x="170" y="35" textAnchor="middle" fontSize="17" fontWeight="700" letterSpacing="-0.2" fill="#3b3c40" fontFamily="var(--font-display)">
-                Keep or remove
-              </text>
             </svg>
           </div>
         </div>

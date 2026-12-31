@@ -132,13 +132,15 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-8 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] lg:max-w-[84rem] lg:gap-5 lg:px-10 lg:pt-5">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-8 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] lg:max-w-[84rem] lg:gap-5 lg:px-10 lg:pt-5 2xl:max-w-[100rem]">
         <header className="flex items-baseline justify-between gap-4">
           <h1 className="text-xl font-bold tracking-tight">Keep or remove</h1>
           <p className="text-sm text-muted max-lg:hidden">Your Apple Music library, one record at a time</p>
         </header>
 
-        <div className="my-auto grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[clamp(27rem,54vh,40rem)_minmax(0,1fr)_20rem] xl:gap-12">
+        <div className="my-auto grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,1fr)_20rem] xl:gap-12">
+          {/* As big as its column, but a low window keeps it small enough for the albums below to stay in view. */}
+          <div className="mx-auto w-full xl:max-w-[max(24rem,58vh)]">
           <Turntable value={first ? home.checked : home.songs - trusted} max={first ? home.checked + first : home.songs} label="Songs checked">
             {open > 0 ? (
               <>
@@ -152,6 +154,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
               </>
             )}
           </Turntable>
+          </div>
 
           <section className="grid gap-6">
             <div className="grid gap-2">
@@ -220,8 +223,8 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
                 )
               )}
               {home.marked > 0 && (
-                <div className="panel flex items-center justify-between gap-4 py-4 pr-4 pl-5">
-                  <p>
+                <div className="panel flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-4 pr-4 pl-5">
+                  <p className="min-w-36 flex-1">
                     <b className="block font-semibold text-remove">
                       {home.marked} {home.marked === 1 ? 'song' : 'songs'} marked
                     </b>
