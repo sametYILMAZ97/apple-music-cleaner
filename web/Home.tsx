@@ -6,7 +6,7 @@ import { api, message, onChange, onPhone } from './api.ts'
 import { Box, MOST, Sleeve } from './Crate.tsx'
 import { Icon } from './Icon.tsx'
 import { Turntable } from './Turntable.tsx'
-import { Button, Count, Empty, field, Notice, Shelf, spring, Stat, Stats } from './ui.tsx'
+import { Button, control, Count, Empty, field, Notice, Shelf, spring, Stat, Stats } from './ui.tsx'
 
 /** The groups come from the optional song list. */
 const GROUPS = [
@@ -126,7 +126,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
           <p className="text-sm text-muted max-lg:hidden">Your Apple Music library, one record at a time</p>
         </header>
 
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[minmax(0,25.5rem)_minmax(0,1fr)_20rem] xl:gap-12">
+        <div className="my-auto grid gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[clamp(24rem,46vh,36rem)_minmax(0,1fr)_20rem] xl:gap-12">
           <Turntable value={first ? home.checked : home.songs - trusted} max={first ? home.checked + first : home.songs} label="Songs checked">
             {open > 0 ? (
               <>
@@ -300,7 +300,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
         </div>
 
         {/* The other way to start: take a crate from the shelf. */}
-        <form onSubmit={start} className="mt-auto grid grid-cols-[minmax(0,1fr)]">
+        <form onSubmit={start} className="grid grid-cols-[minmax(0,1fr)]">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
             <div>
               <h2 className="text-2xl font-bold tracking-tight">Or pick a crate</h2>
@@ -309,11 +309,11 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
             <div className="flex flex-wrap items-end gap-3 text-sm text-muted">
               <fieldset>
                 <legend className="mb-2">How many?</legend>
-                <div className="flex rounded-full bg-sleeve p-1 text-base text-paper inset-shadow-[0_1px_0_#ffffff14]">
+                <div className={`flex p-1 ${control}`}>
                   {[20, 50, 100, 2000].map((n) => (
                     <label
                       key={n}
-                      className="relative isolate grid min-h-10 min-w-13 cursor-pointer place-items-center rounded-full px-3 transition-colors has-checked:text-ink has-focus-visible:outline-3 has-focus-visible:outline-later"
+                      className="relative isolate grid min-w-13 cursor-pointer place-items-center rounded-full px-3 transition-colors has-checked:text-ink has-focus-visible:outline-3 has-focus-visible:outline-later"
                     >
                       {size === n && <motion.span layoutId="size" className="absolute inset-0 -z-1 rounded-full bg-paper" transition={spring} />}
                       <input className="absolute inset-0 cursor-pointer appearance-none outline-none" type="radio" name="size" value={n} checked={size === n} onChange={() => setSize(n)} />
@@ -333,34 +333,39 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
               </label>
               <label className="grid w-40 gap-2">
                 Genre
-                <select className={field} name="genre">
-                  <option value="">All genres</option>
-                  {home.genres.map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
+                {/* Without its own arrow, Safari draws its small system menu. */}
+                <span className="relative">
+                  <select className={`${field} cursor-pointer appearance-none pr-11`} name="genre">
+                    <option value="">All genres</option>
+                    {home.genres.map((g) => (
+                      <option key={g}>{g}</option>
+                    ))}
+                  </select>
+                  <Icon name="back" className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 -rotate-90 text-muted" />
+                </span>
               </label>
-              <label className="flex min-h-12 max-w-52 cursor-pointer items-center gap-3 leading-tight text-paper">
-                <input className="size-5 shrink-0 accent-later" name="sameTitle" type="checkbox" />
-                Only titles that I have from different artists
+              <label className={`flex w-52 cursor-pointer items-center gap-3 pr-5 pl-3 text-sm! leading-tight has-focus-visible:outline-3 has-focus-visible:outline-later ${control}`}>
+                <input className="peer sr-only" name="sameTitle" type="checkbox" />
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-room text-ink ring-1 ring-white/25 transition-colors peer-checked:bg-later peer-checked:ring-0 [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100">
+                  <Icon name="keep" className="size-4 stroke-3" />
+                </span>
+                Only titles I have from different artists
               </label>
-              <Button className="font-semibold text-paper" title={home.session ? 'This replaces your open round. Your decisions stay.' : undefined}>
-                Start with these songs
-              </Button>
+              <Button className="font-semibold text-paper">Start with these songs</Button>
             </div>
           </div>
-          {home.session && <p className="text-sm text-muted lg:hidden">Starting with a crate replaces your open round. Your decisions stay.</p>}
-          {/* The crates stand on the shelf. Room above them for the tabs and for the one that is lifted. */}
-          <fieldset className="-mx-5 flex min-w-0 items-end gap-5 overflow-x-auto px-5 pt-22 lg:-mx-2 lg:px-2">
+          {home.session && <p className="pt-2 text-sm text-muted xl:text-right">Starting with a crate replaces your open round. Your decisions stay.</p>}
+          {/* The crates stand on the shelf. Room above them for the tabs and for the one that is lifted. Seven fit side by side on a MacBook, a narrower window scrolls. */}
+          <fieldset className="-mx-5 flex min-w-0 items-end gap-4 overflow-x-auto px-5 pt-26 lg:-mx-2 lg:px-2">
             <legend className="sr-only">Which songs?</legend>
             {groups.map(([value, label, about], i) => {
               const songs = value ? count(value) : first + trusted
               // More songs, more sleeves.
               const sleeves = Math.min(MOST, Math.ceil(Math.log2(songs + 1)))
               return (
-                <label key={value} className="group relative w-36 shrink-0 cursor-pointer lg:w-[min(10.5rem,(100%-7.5rem)/7)]" title={about}>
+                <label key={value} className="group relative w-36 shrink-0 cursor-pointer lg:w-41" title={about}>
                   <input className="peer absolute inset-0 z-1 cursor-pointer appearance-none rounded-lg outline-offset-4" type="radio" name="group" value={value} checked={picked === value} onChange={() => setGroup(value)} />
-                  <div className="brightness-70 transition duration-300 group-hover:brightness-90 peer-checked:-translate-y-3 peer-checked:brightness-100 motion-reduce:transition-none">
+                  <div className="brightness-70 transition duration-300 group-hover:brightness-90 peer-checked:-translate-y-2 peer-checked:brightness-100 motion-reduce:transition-none">
                     <Box
                       picked={picked === value}
                       tab={

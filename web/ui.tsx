@@ -23,7 +23,9 @@ export const Button = ({ kind = 'quiet', className = '', ...props }: HTMLMotionP
   />
 )
 
-export const field = 'min-h-12 w-full rounded-xl bg-raised px-4 text-base text-paper placeholder:text-muted'
+/** One look for everything I can fill in or choose: as high as a button, round ends, the same grey. */
+export const control = 'h-12 rounded-full bg-raised text-base text-paper inset-shadow-[0_1px_0_#ffffff14]'
+export const field = `${control} w-full px-5 placeholder:text-muted`
 
 /** Counts from the old number to the new one. */
 export function Count({ value }: { value: number }) {
