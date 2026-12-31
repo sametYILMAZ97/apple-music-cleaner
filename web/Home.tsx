@@ -3,10 +3,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { HomeView } from '../server/app.ts'
 import { renderSVG } from 'uqr'
 import { api, message, onChange, onPhone } from './api.ts'
-import { Box, MOST, Sleeve } from './Crate.tsx'
+import { MOST, Sleeve } from './Sleeves.tsx'
 import { Icon } from './Icon.tsx'
 import { Turntable } from './Turntable.tsx'
-import { Button, control, Count, Empty, field, Notice, Shelf, spring, Stat, Stats } from './ui.tsx'
+import { Button, control, Count, Empty, field, Ledge, Notice, spring, Stat, Stats } from './ui.tsx'
 
 /** The groups come from the optional song list. */
 const GROUPS = [
@@ -24,6 +24,18 @@ const STEPS = [
   ['Swipe', 'Right keeps the song. Left marks it for deletion.'],
   ['Check the list', 'Nothing is deleted until you look at the list and confirm.'],
 ] as const
+
+/** The colours of the albums, as hues, and one plain shape for each cover. */
+const COLOURS = [285, 25, 160, 55, 215, 340, 110]
+const SHAPES = [
+  'M100 38A62 62 0 0 0 38 100H100z',
+  'M0 100V56L44 100zM0 44V0L100 100H56z',
+  'M50 22A28 28 0 1 1 49.9 22zM50 36A14 14 0 1 0 50.1 36z',
+  'M0 62H100V74H0zM0 80H100V86H0zM0 92H100V95H0z',
+  'M100 0V100H62A62 62 0 0 0 100 0z',
+  'M22 100A40 40 0 0 1 102 100z',
+  'M100 100H40L100 40z',
+]
 
 /** Rounded, because it is an estimate. */
 const time = (seconds: number) => {
@@ -126,7 +138,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
           <p className="text-sm text-muted max-lg:hidden">Your Apple Music library, one record at a time</p>
         </header>
 
-        <div className="my-auto grid gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[clamp(24rem,46vh,36rem)_minmax(0,1fr)_20rem] xl:gap-12">
+        <div className="my-auto grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:grid-cols-[clamp(27rem,54vh,40rem)_minmax(0,1fr)_20rem] xl:gap-12">
           <Turntable value={first ? home.checked : home.songs - trusted} max={first ? home.checked + first : home.songs} label="Songs checked">
             {open > 0 ? (
               <>
@@ -147,7 +159,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
                 {open > 0 ? `${time(open * home.secondsPerSong)} of listening left.` : 'You checked every song.'}
               </h2>
               <p className="text-lg text-muted text-balance">
-                {open > 0 ? `${open.toLocaleString('en')} ${open === 1 ? 'song' : 'songs'} at your speed.` : 'Pick a crate below to look at songs again.'}
+                {open > 0 ? `${open.toLocaleString('en')} ${open === 1 ? 'song' : 'songs'} at your speed.` : 'Pick an album below to look at songs again.'}
                 {first > 0 && trusted > 0 && ` After that, ${trusted.toLocaleString('en')} songs that are probably right.`}
               </p>
             </div>
@@ -299,11 +311,11 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
           </div>
         </div>
 
-        {/* The other way to start: take a crate from the shelf. */}
+        {/* The other way to start: take an album from the ledge. */}
         <form onSubmit={start} className="grid grid-cols-[minmax(0,1fr)]">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
             <div>
-              <h2 className="text-2xl font-bold tracking-tight">Or pick a crate</h2>
+              <h2 className="text-2xl font-bold tracking-tight">Or pick an album</h2>
               <p className="text-muted">{hint}</p>
             </div>
             <div className="flex flex-wrap items-end gap-3 text-sm text-muted">
@@ -354,31 +366,38 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
               <Button className="font-semibold text-paper">Start with these songs</Button>
             </div>
           </div>
-          {home.session && <p className="pt-2 text-sm text-muted xl:text-right">Starting with a crate replaces your open round. Your decisions stay.</p>}
-          {/* The crates stand on the shelf. Room above them for the tabs and for the one that is lifted. Seven fit side by side on a MacBook, a narrower window scrolls. */}
-          <fieldset className="-mx-5 flex min-w-0 items-end gap-4 overflow-x-auto px-5 pt-26 lg:-mx-2 lg:px-2">
+          {home.session && <p className="pt-2 text-sm text-muted xl:text-right">Starting with an album replaces your open round. Your decisions stay.</p>}
+          {/* One album per group of songs, face out on the ledge. More songs, more sleeves behind it. Room above for those, and for the one that is lifted. */}
+          <fieldset className="-mx-5 flex min-w-0 items-end gap-5 overflow-x-auto px-5 pt-16 lg:-mx-2 lg:px-2">
             <legend className="sr-only">Which songs?</legend>
             {groups.map(([value, label, about], i) => {
               const songs = value ? count(value) : first + trusted
-              // More songs, more sleeves.
-              const sleeves = Math.min(MOST, Math.ceil(Math.log2(songs + 1)))
+              const sleeves = Math.min(MOST, Math.ceil(Math.log2(songs + 2)))
+              const on = picked === value
               return (
-                <label key={value} className="group relative w-36 shrink-0 cursor-pointer lg:w-41" title={about}>
-                  <input className="peer absolute inset-0 z-1 cursor-pointer appearance-none rounded-lg outline-offset-4" type="radio" name="group" value={value} checked={picked === value} onChange={() => setGroup(value)} />
-                  <div className="brightness-70 transition duration-300 group-hover:brightness-90 peer-checked:-translate-y-2 peer-checked:brightness-100 motion-reduce:transition-none">
-                    <Box
-                      picked={picked === value}
-                      tab={
-                        <span className="grid text-[0.78rem]">
-                          <span>{label}</span>
-                          <b className="font-display text-base font-bold tabular-nums">{songs.toLocaleString('en')}</b>
-                        </span>
-                      }
-                    >
-                      {Array.from({ length: sleeves }, (_, n) => (
-                        <Sleeve key={n} colour={(i * 53 + n * 37 + 20) % 360} places={sleeves - 1 - n} />
-                      ))}
-                    </Box>
+                <label key={value} className="relative w-36 shrink-0 cursor-pointer lg:w-40" title={about}>
+                  <input className="peer absolute inset-0 z-1 cursor-pointer appearance-none rounded-sm outline-offset-4" type="radio" name="group" value={value} checked={on} onChange={() => setGroup(value)} />
+                  <div className={`relative aspect-square transition duration-300 motion-reduce:transition-none ${on ? '-translate-y-2.5' : 'brightness-75 peer-hover:brightness-95'}`}>
+                    {Array.from({ length: sleeves }, (_, n) => {
+                      const places = sleeves - 1 - n
+                      const colour = COLOURS[i % COLOURS.length] + places * 23
+                      return places ? (
+                        <Sleeve key={n} colour={colour} places={places} />
+                      ) : (
+                        <Sleeve key={n} colour={colour} places={0}>
+                          {/* The cover: a plain shape, the name, and the number of songs as the title. */}
+                          <svg viewBox="0 0 100 100" className="absolute inset-0 size-full fill-white/14" aria-hidden>
+                            <path d={SHAPES[i % SHAPES.length]} />
+                          </svg>
+                          <span className="absolute inset-x-[9%] top-[8%] font-display text-[0.95rem] leading-[1.1] font-bold tracking-tight text-balance">{label}</span>
+                          <span className="absolute inset-x-[9%] bottom-[5%] flex items-baseline gap-1.5 text-xs font-medium">
+                            <b className="font-display text-[2.5rem] leading-none font-extrabold tracking-tighter tabular-nums">{songs.toLocaleString('en')}</b>
+                            {songs === 1 ? 'song' : 'songs'}
+                          </span>
+                        </Sleeve>
+                      )
+                    })}
+                    {on && <span className="absolute -inset-1.5 rounded-md ring-2 ring-later" />}
                   </div>
                 </label>
               )
@@ -386,7 +405,7 @@ export function Home({ onOpen, onReview, onRun, error }: Props) {
           </fieldset>
         </form>
       </main>
-      <Shelf />
+      <Ledge className="mb-6" />
     </div>
   )
 }

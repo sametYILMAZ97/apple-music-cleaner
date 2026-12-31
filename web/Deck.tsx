@@ -3,15 +3,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { Card as CardData, SessionView } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
 import { api, message, onChange, onPhone } from './api.ts'
-import { Crate, type CrateRef } from './Crate.tsx'
 import { Disc } from './Disc.tsx'
 import { Heap, type HeapRef } from './Heap.tsx'
 import { Icon } from './Icon.tsx'
 import { count } from './Review.tsx'
 import { RETURN } from './physics.ts'
+import { Rack, type RackRef } from './Sleeves.tsx'
 import * as sound from './sound.ts'
 import { LEAN, Related, SwipeRecord, type Lean, type Throw } from './SwipeRecord.tsx'
-import { Bar, Button, calm, Playing, Shelf, spring, Stat, Stats } from './ui.tsx'
+import { Bar, Button, calm, Ledge, Playing, spring, Stat, Stats } from './ui.tsx'
 
 type Leaving = { key: number; card: CardData; decision: Decision; from: Throw; turn: number }
 
@@ -40,7 +40,7 @@ const soften = (src: string) => (canvas: HTMLCanvasElement | null) => {
 }
 
 const TAUGHT = 'swipes-explained'
-/** The column in the middle that stays free: as wide as the biggest record and a small margin. The crate uses the same number. */
+/** The column in the middle that stays free: as wide as the biggest record and a small margin. The rack uses the same number. */
 const COLUMN = 560
 
 const CHOICES = {
@@ -80,7 +80,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   const pull = useMotionValue(0)
   const turn = useMotionValue(0)
   const heap = useRef<HeapRef>(null)
-  const crate = useRef<CrateRef>(null)
+  const rack = useRef<RackRef>(null)
   const record = useRef<HTMLDivElement>(null)
   const lean = { remove: useMotionValue(0), keep: useMotionValue(0), later: useMotionValue(0) }
   const requests = useRef<Promise<unknown>>(Promise.resolve())
@@ -147,7 +147,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     sync('session', { again: true })
   }
 
-  /** Throws the record on the heap or into the crate. False when it has to leave in another way. */
+  /** Throws the record on the heap or into the rack. False when it has to leave in another way. */
   function throwAway({ id, clip }: CardData, decision: Decision, from: Throw) {
     if (decision === 'later' || !record.current) return false
     const box = record.current.getBoundingClientRect()
@@ -160,7 +160,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
       // It leans while it is dragged.
       turn: turn.get() + from.x / LEAN,
     }
-    if (decision === 'keep') return crate.current!.put({ ...thrown, speed: Math.hypot(from.vx, from.vy) })
+    if (decision === 'keep') return rack.current!.put({ ...thrown, speed: Math.hypot(from.vx, from.vy) })
     const home = { x: thrown.x - from.x, y: thrown.y - from.y }
     // After a click or a key, the record first cracks.
     heap.current!.drop({ ...thrown, kind: 'breaks', thrown: { x: from.vx, y: from.vy }, wait: from.vx ? 0 : 10, home })
@@ -192,7 +192,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     const { songId, decision } = session.last
     sync('undo', { songId }, () => {
       quiet.current = false
-      crate.current?.take(songId)
+      rack.current?.take(songId)
       const waits = !!heap.current?.recall(songId)
       // The pieces come back upright.
       if (waits) turn.jump(0)
@@ -262,7 +262,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   return (
     // A turning or flying record must not make the page wider.
     <div className="h-dvh overflow-clip">
-    <main className="mx-auto flex h-full max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none min-[1000px]:pb-11 [-webkit-touch-callout:none]">
+    <main className="mx-auto flex h-full max-w-[29rem] touch-none flex-col gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] select-none min-[1000px]:pb-12 [-webkit-touch-callout:none]">
       <AnimatePresence>
         {glow && (
           <motion.canvas
@@ -277,9 +277,9 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
           />
         )}
       </AnimatePresence>
-      <Heap ref={heap} gap={COLUMN} className="fixed inset-x-0 top-0 z-3 h-full w-full min-[1000px]:h-[calc(100%-1.75rem)]" />
-      <Shelf className="fixed inset-x-0 bottom-0 z-2 max-[1000px]:hidden" />
-      <Crate ref={crate} kept={session.done - session.removed} />
+      <Heap ref={heap} gap={COLUMN} className="fixed inset-x-0 top-0 z-3 h-full w-full min-[1000px]:h-[calc(100%-2rem)]" />
+      <Ledge className="fixed inset-x-0 bottom-5 z-2 max-[1000px]:hidden" />
+      <Rack ref={rack} kept={session.done - session.removed} />
       <header className="flex items-center justify-between gap-4 text-center">
         <Button kind="round" onClick={onExit} aria-label="Back to the start page. Your place is saved." title="Back (Esc). Your place is saved.">
           <Icon name="back" />

@@ -118,40 +118,7 @@ export const shine = sheet((c, circle) => {
   rim(0.0145, 3, '#00000099', '#ffffff80')
 })
 
-/** Walnut, with its grain along the board. */
-const wood = (() => {
-  const [width, height] = [768, 384]
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const c = canvas.getContext('2d')!
-  const image = c.createImageData(width, height)
-  const at = (x: number, y: number) => noise(x * 1.7 + y * 57.3 + 3)
-  /** Soft noise: between four random corners. */
-  const soft = (x: number, y: number) => {
-    const [i, j] = [Math.floor(x), Math.floor(y)]
-    const ease = (t: number) => t * t * (3 - 2 * t)
-    const [u, v] = [ease(x - i), ease(y - j)]
-    return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v
-  }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      // The rings of the tree, cut lengthwise and a little wavy. Then the long pores, and a few dark streaks.
-      const wave = soft(x * 0.004, y * 0.012) * 9 + soft(x * 0.015, y * 0.05) * 1.5
-      const ring = Math.sin(y * 0.11 + wave * 2.2)
-      const pores = soft(x * 0.012, y * 1.4)
-      const streak = Math.max(0, soft(x * 0.005, y * 0.33 + 9) - 0.68) * 2.2
-      // Short, sharp lines, or the board looks out of focus.
-      const fine = at(Math.floor(x / 9 + at(0, y) * 9), y) - 0.5
-      const v = Math.min(1, Math.max(0, 0.5 + ring * 0.2 + (pores - 0.5) * 0.3 + fine * 0.16 - streak))
-      image.data.set([58 + 112 * v, 34 + 78 * v, 20 + 46 * v, 255], (y * width + x) * 4)
-    }
-  }
-  c.putImageData(image, 0, 0)
-  return canvas
-})()
-
 /** The style sheet uses the same pictures. Until they are there, a record is plain black. */
-for (const [name, picture] of Object.entries({ grooves, shine, wood })) {
+for (const [name, picture] of Object.entries({ grooves, shine })) {
   picture.toBlob((blob) => blob && document.documentElement.style.setProperty(`--${name}`, `url(${URL.createObjectURL(blob)})`))
 }

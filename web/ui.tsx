@@ -98,14 +98,9 @@ export const Empty = ({ icon, title, children }: { icon?: IconName; title: strin
   </section>
 )
 
-/** A wooden board, seen from the front. Crates and broken records are on it. */
-/** `className` places it. */
-export const Shelf = ({ className = 'relative' }: { className?: string }) => (
-  <div className={`wood h-7 shadow-[0_-10px_30px_#0009] ${className}`} aria-hidden>
-    <span className="absolute inset-0 bg-linear-to-b from-transparent to-black/55" />
-    {/* Its upper face. */}
-    <span className="absolute inset-x-0 top-0 h-2 border-b border-[#2a170b]/80 bg-[#c2925f] inset-shadow-[0_1px_0_#fff3e0b3]" />
-  </div>
+/** A slim ledge of dark metal on the wall. Sleeves and broken records are on it. `className` places it. */
+export const Ledge = ({ className = '' }: { className?: string }) => (
+  <div className={`h-3 bg-linear-to-b from-[#4c4d52] via-[#2a2b2e] to-[#111213] inset-shadow-[0_1px_0_#ffffff59] shadow-[0_12px_22px_#000c] ${className}`} aria-hidden />
 )
 
 /** Moves only while something plays. */

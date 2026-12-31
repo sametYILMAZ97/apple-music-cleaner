@@ -47,10 +47,6 @@
   background: var(--shine, none) center / cover;
 }
 
-@utility wood {
-  background: var(--wood, none) 0 0 / 30rem auto, #6b4528;
-}
-
 /* A panel that lies on the counter: a little lighter than the room, with light on its upper edge. */
 @utility panel {
   border-radius: var(--radius-3xl);
