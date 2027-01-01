@@ -1,0 +1,104 @@
+/* The start page only: three tall columns of panels. HomeFit.ts sets the sizes that depend on each other. */
+@layer theme, base, components, utilities;
+
+@layer components {
+  .start > .panels .panel { padding: var(--pad); }
+  /* A column with one panel has no empty place for the other. */
+  .col.left:not(:has(> [data-area='round'])) { grid-template: 'open' minmax(0, 1fr) / minmax(0, 1fr); }
+  .col.right:not(:has(> [data-area='settings'])) { grid-template: 'marked' minmax(300px, 1fr) / minmax(0, 1fr); }
+
+  /* ---- Left, above: what is left to check ---- */
+
+  .st-open { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+  .st-open > * { flex: none; }
+  /* The comma hangs below the line, and the first number starts at the edge of the text. */
+  .st-big { margin-left: -0.022em; padding-bottom: 0.07em; font-size: 30vh; }
+  .st-head { font: 800 clamp(26px, 3.9vh, 40px)/1 var(--font-display); letter-spacing: -0.04em; }
+  .st-head.large { font-size: clamp(40px, 8vh, 84px); line-height: 0.92; text-wrap: balance; }
+  .st-library { display: flex; align-items: flex-end; gap: 16px; margin: clamp(10px, 1.7vh, 20px) 0 8px; }
+  .st-library b { font: 600 15px/1 var(--font-display); white-space: nowrap; }
+  .st-counts { display: grid; grid-template-columns: repeat(3, auto); border-top: 2px solid var(--ink); }
+  .st-counts > div { padding: 10px 0 4px 16px; border-left: 1px solid var(--line); }
+  .st-counts > :first-child { padding-left: 0; border: 0; }
+  .st-counts dt { font: 600 13px/1 var(--font-display); }
+  .st-counts dd { margin-top: 6px; font-size: clamp(30px, 4.6vh, 46px); }
+  .st-counts .num { line-height: 1; }
+
+  /* ---- Left, below: the round ---- */
+
+  .st-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: clamp(14px, 1.5vw, 28px); min-height: max(220px, 30vh); }
+  .st-round.none { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .st-words { display: flex; flex-direction: column; align-self: stretch; justify-content: space-between; gap: 9px; min-width: 0; }
+  .st-cap { font: 700 15px/1 var(--font-display); }
+  .st-done { display: flex; align-items: baseline; gap: 8px; font: 700 clamp(16px, 1.3vw, 22px)/1.05 var(--font-display); letter-spacing: -0.02em; white-space: nowrap; }
+  .st-count { font-size: clamp(44px, 6.6vh, 76px); }
+  .st-next { font: 500 15px/1.25 var(--font-display); overflow-wrap: anywhere; }
+  .st-next .say { margin-right: 4px; }
+  .st-next b { font-weight: 700; }
+  .st-record { width: 180px; }
+  /* The three steps for someone new. */
+  .st-steps > li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); }
+  .st-steps > :last-child { border-bottom: 1px solid var(--line); }
+  .st-steps p { line-height: 1.25; }
+  .st-steps b { font-weight: 700; }
+  .st-steps .say { line-height: 1.25; }
+
+  /* ---- Middle: other songs ---- */
+
+  .st-other { display: flex; flex-direction: column; height: 100%; }
+  .st-other > .head { flex: none; }
+  /* The rows share the free height. */
+  .st-groups { display: flex; flex: 1 0 auto; flex-direction: column; margin: clamp(8px, 1.5vh, 18px) 0 clamp(8px, 1.3vh, 16px); }
+  .st-groups > label { position: relative; flex: 1 0 auto; max-height: 104px; cursor: pointer; }
+  .st-groups .mono { width: max(clamp(52px, 3.6vw, 68px), calc(var(--digits) * 1ch)); font-size: clamp(14px, 0.85vw, 16px); text-align: right; }
+  .st-opts { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .st-sum { margin: 2px 0; }
+  .st-sum .say { line-height: 1.3; }
+  .st-sum b { font: 700 15px/1 var(--font-display); }
+  /* A low window with a notice: artist and genre share one row. A menu cannot be scrolled like a field, so it gets more of it ("Singer/Songwriter"). */
+  [data-tight] .st-opts { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+  [data-tight] .st-opts > :not(label) { grid-column: 1 / -1; }
+  [data-tight] .st-opts > label { --label: auto; }
+
+  /* ---- Right ---- */
+
+  .start .bay.large > .well { min-height: 110px; }
+  .st-settings { display: flex; flex-direction: column; }
+  .st-settings > div { display: grid; gap: 7px; margin-top: 11px; padding-top: 11px; border-top: 1px solid var(--line); }
+  .st-settings .say { font-size: clamp(14.5px, 0.84vw, 16px); line-height: 1.3; }
+
+  /* ---- Smaller windows ---- */
+
+  @media (max-height: 800px) {
+    .st-settings > div { gap: 5px; margin-top: 9px; padding-top: 9px; }
+  }
+  @media (max-height: 700px) and (min-width: 1024px) {
+    .start > .panels .panel { padding-block: 14px; }
+    .st-settings > div { margin-top: 8px; padding-top: 8px; }
+    .st-opts, .st-open { gap: 6px; }
+  }
+  /* The panels keep a height at which all fits, or the one that HomeFit.ts found (--tall). In a lower window the page scrolls. */
+  @media (min-width: 1280px) {
+    .shell.shell.start { height: 100dvh; min-height: 0; overflow: hidden auto; }
+    .shell.shell.start > .panels { flex: 1 0 var(--tall, 616px); height: auto; }
+  }
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    .shell.start > .panels { grid-template-rows: max(var(--tall, 640px), calc(100vh - 2 * var(--out))) auto; }
+  }
+  /* One column: no record, and every panel is as high as its text. */
+  @media (max-width: 1023px) {
+    .st-round { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .st-record { display: none; }
+    .st-open { gap: 20px; }
+    .st-words { gap: 12px; }
+    .st-opts .seg:not(.switch) > * { min-width: 0; padding: 0 4px; }
+  }
+  /* On a phone three long counts stand side by side, and the text of a group gets the room. */
+  @media (max-width: 639px) {
+    .st-counts > div { padding-left: 10px; }
+    .st-counts dd { font-size: clamp(24px, 9vw, 40px); }
+    .st-groups > label { gap: 10px; padding-block: 6px; }
+    .st-groups .level { width: 42px; gap: 1px; }
+    .st-groups .mono { width: calc(var(--digits) * 1ch); }
+  }
+}

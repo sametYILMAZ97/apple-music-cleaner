@@ -1,99 +1,82 @@
 import { motion } from 'motion/react'
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ReviewSong } from '../server/app.ts'
-import { song as colourOf } from './Band.tsx'
 import { Control, Play } from './Control.tsx'
 import { Icon } from './Icon.tsx'
 import { clock, number } from './measure.ts'
-import { isNow, PlaceLine } from './ReviewSound.tsx'
+import { Panel } from './Panel.tsx'
+import { isNow } from './ReviewSound.tsx'
 import * as sound from './sound.ts'
 import { cls, spring } from './ui.tsx'
 import { smallArt } from './Vinyl.tsx'
 
-/*
- * Number, cover, song, album, length, note, listen, Keep.
- * In a window under 74rem the album and the note stand under the artist, and under 40rem the length too: else a word would not fit its column.
- */
-const COLS = cls(
-  'grid items-center gap-x-[clamp(10px,1vw,16px)]',
-  'grid-cols-[40px_minmax(0,1fr)_var(--h)_84px] sm:grid-cols-[26px_40px_minmax(0,1fr)_44px_var(--h)_84px]',
-  'min-[74rem]:grid-cols-[26px_40px_minmax(0,2.2fr)_minmax(0,.9fr)_44px_minmax(0,1.3fr)_var(--h)_84px]',
-)
-const WIDE = 'max-[74rem]:hidden'
-const NARROW = 'min-[74rem]:hidden'
-const LINE = 'block wrap-anywhere text-balance'
-
-/** What I should know about one song. A warning does not go away while I listen. */
-function Note({ song, going, className }: { song: ReviewSong; going: boolean; className?: string }) {
-  const lines: [text: string, warn: boolean][] = going
-    ? [...(song.lastVersion ? [['No version of this song will be left', true] as [string, boolean]] : []), ...(song.trusted ? [['Liked on both Spotify and YouTube', true] as [string, boolean]] : [])]
-    : [['Stays in your library', false]]
-  return (
-    <span className={cls('grid gap-0.5 text-[13px] leading-tight', className)}>
-      {lines.map(([text, warn]) => (
-        <span key={text} className={cls('flex gap-1.5', warn ? 'text-warn' : 'font-semibold text-blue')}>
-          <Icon name={warn ? 'warn' : 'check'} className="mt-px size-3.5" />
-          <span className="min-w-0 wrap-anywhere text-balance">{text}</span>
+/** What I should know about one song, under its title. A warning does not go away while I listen. */
+const State = ({ song, going }: { song: ReviewSong; going: boolean }) =>
+  going ? (
+    <>
+      {song.lastVersion && (
+        <span className="state text-warn">
+          <Icon name="warn" />
+          No version of this song will be left
         </span>
-      ))}
+      )}
+      {song.trusted && (
+        <span className="state">
+          <Icon name="warn" />
+          Liked on both Spotify and YouTube
+        </span>
+      )}
+    </>
+  ) : (
+    <span className="state text-blue">
+      <Icon name="check" />
+      Stays in your library
     </span>
   )
-}
 
 type Now = ReturnType<typeof sound.useSound>
 /** `now`: the sound, only for the row it belongs to. So a long list is not drawn again with each change of the sound. */
 type RowProps = { song: ReviewSong; index: number; going: boolean; off: boolean; now: Now | null; onMark: (song: ReviewSong, remove: boolean) => void }
 
 const Row = memo(function Row({ song, index, going, off, now, onMark }: RowProps) {
-  const plays = !!now
-  const playing = plays && now.playing
   const art = song.clip?.artworkUrl
-  const grey = cls('transition-colors duration-300', !going && 'text-grey')
   // Only the first ones move, so a long list is not slow.
   const Tag = index < 18 ? motion.li : ('li' as unknown as typeof motion.li)
   const enter = index < 18 && { initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 }, transition: { ...spring, delay: index * 0.025 } }
   return (
-    <Tag
-      // The row goes from edge to edge, so the colour of the song that plays can do the same. Its room comes from the list, see useWholeRows.
-      className={cls('relative flex min-h-[max(var(--row,0px),calc(var(--h)+14px))] w-[100cqw] snap-start items-center px-(--pad)', plays && 'on-tint')}
-      style={plays ? colourOf(song.clip?.colour) : undefined}
-      {...enter}
-    >
-      <div className={cls(COLS, 'w-full py-1')}>
-        {/* A number with four digits goes out to the left, into the padding, never onto the cover. */}
-        <span className="flex justify-end text-[13px] leading-none font-medium text-grey max-sm:hidden">{number(index + 1)}</span>
+    <Tag className={cls('snap-start', now && 'plays', !going && 'gone')} {...enter}>
+      <div className="rv-grid py-1.25">
+        <span className="mono quiet rv-wide">{number(index + 1)}</span>
         {/* The same as the play control, for the pointer. The keyboard has the control. */}
-        <button type="button" tabIndex={-1} aria-hidden className="art relative grid size-10 place-items-center bg-tint text-soft" disabled={off} onClick={() => sound.toggle(song)}>
+        <button type="button" tabIndex={-1} aria-hidden className="art rv-cover" disabled={off} onClick={() => sound.toggle(song)}>
           <Icon name="note" />
-          {art && <img src={smallArt(art)} alt="" loading="lazy" draggable={false} onError={(e) => (e.currentTarget.hidden = true)} className={cls('absolute inset-0 size-full object-cover transition-[filter] duration-300', !going && 'grayscale')} />}
+          {art && <img src={smallArt(art)} alt="" loading="lazy" draggable={false} onError={(e) => (e.currentTarget.hidden = true)} />}
+          {now && (
+            <span className="rv-veil">
+              <Icon name={now.playing ? 'pause' : 'play'} />
+            </span>
+          )}
         </button>
-        <div className="min-w-0 font-display">
-          <b className={cls(LINE, grey, 'text-[16px] leading-[1.15] font-bold')}>{song.title}</b>
-          <span className={cls(LINE, grey, 'text-[14px] leading-tight font-medium')}>{song.artist}</span>
-          <span className={cls(LINE, NARROW, 'font-sans text-[13px] leading-tight text-grey')}>
+        <div>
+          <b className="rv-text">{song.title}</b>
+          <span className="rv-text rv-under">{song.artist}</span>
+          <span className="rv-text rv-under rv-more say quiet">
             {song.album}
-            <span className="sm:hidden">
+            <span className="rv-short">
               {song.album && ' · '}
-              {clock(song.durationSec)}
+              <span className="mono">{clock(song.durationSec)}</span>
             </span>
           </span>
-          <Note song={song} going={going} className={cls(NARROW, 'mt-0.5')} />
+          <State song={song} going={going} />
         </div>
-        <span className={cls(LINE, WIDE, 'text-[13px] leading-tight text-grey')}>{song.album}</span>
-        <span className={cls('measure text-right text-[15px] max-sm:hidden', grey)}>{clock(song.durationSec)}</span>
-        <Note song={song} going={going} className={WIDE} />
-        <Play disabled={off} playing={playing} label={`${song.title} by ${song.artist}`} onClick={() => sound.toggle(song)} />
-        <Control
-          className="w-21 justify-center gap-1.5 px-0"
-          disabled={off}
-          onClick={() => onMark(song, !going)}
-          aria-label={going ? `Keep ${song.title} by ${song.artist}` : `Undo, mark ${song.title} by ${song.artist} again`}
-        >
-          {going && <Icon name="check" className="sign size-4" />}
+        <span className="rv-text rv-artist">{song.artist}</span>
+        <span className="rv-text rv-album say quiet">{song.album}</span>
+        <span className="mono rv-wide justify-self-end whitespace-nowrap">{clock(song.durationSec)}</span>
+        <Play className="rv-listen" disabled={off} playing={!!now?.playing} label={`${song.title} by ${song.artist}`} onClick={() => sound.toggle(song)} />
+        <Control className="w-21" disabled={off} onClick={() => onMark(song, !going)} aria-label={going ? `Keep ${song.title} by ${song.artist}` : `Undo, mark ${song.title} by ${song.artist} again`}>
           {going ? 'Keep' : 'Undo'}
         </Control>
       </div>
-      <span className={cls('absolute inset-x-(--pad) bottom-0 h-px', plays ? 'bg-ink' : 'bg-hair')}>{plays && <PlaceLine placed={now.placed} />}</span>
     </Tag>
   )
 })
@@ -135,6 +118,9 @@ function useWholeRows(count: number, content: unknown) {
       first ||= 1 + ends.findIndex((end) => end > top + 2)
       const cut = rest && last >= first && last < count ? Math.max(0, floor - low) : 0
       box.style.clipPath = cut > 2 ? `inset(0 0 ${cut}px)` : ''
+      // The last row has no line of its own: the one of the foot is right below it.
+      box.querySelector('[data-foot]')?.removeAttribute('data-foot')
+      if (rest && floor - low <= 2) box.children[last - 1]?.setAttribute('data-foot', '')
       setView((old) => (old.first === first && old.last === last ? old : { first, last }))
     }
     const scrolls = () => getComputedStyle(box).overflowY === 'auto'
@@ -148,15 +134,15 @@ function useWholeRows(count: number, content: unknown) {
       }
       room = box.clientHeight
       const least = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h')) + 14
-      // The height of the text alone, without the room of the row.
-      const needs = rows().map((row) => row.firstElementChild!.getBoundingClientRect().height)
+      // The height of the text alone with the line below it, without the room of the row.
+      const needs = rows().map((row) => row.firstElementChild!.getBoundingClientRect().height + 1)
       let fits = 0
       for (let sum = 0; fits < needs.length; fits++) if ((sum += Math.max(least, needs[fits])) > room) break
       // Short lists stay at the top with their least height.
       let height = least
       if (fits && fits < needs.length) {
-        // Not much more: one very long song here must not make every row of the list high.
-        let high = least + 12
+        // There is a limit: one very long song here must not make every row of the list very high.
+        let high = least + 60
         for (let k = 0; k < 14; k++) {
           const middle = (height + high) / 2
           if (needs.slice(0, fits).reduce((sum, n) => sum + Math.max(middle, n), 0) <= room) height = middle
@@ -198,35 +184,37 @@ function useWholeRows(count: number, content: unknown) {
   return { list, end, ...view }
 }
 
-/** The marked songs as a printed index. Songs I took off the list stay in it until I leave, so a wrong click is easy to repair. */
+/** The marked songs. Songs I took off the list stay in it until I leave, so a wrong click is easy to repair. */
 export function ReviewRows({ rows, going, off, onMark }: { rows: ReviewSong[]; going: Set<string>; off: boolean; onMark: RowProps['onMark'] }) {
   const now = sound.useSound()
   const { list, end, first, last } = useWholeRows(rows.length, rows)
-  const head = (text: ReactNode, className?: string) => <span className={className}>{text}</span>
+  // 28 px are enough for 999. A longer number gets a wider column, for all rows the same.
+  const digits = number(rows.length).length
+  const style = digits > 3 ? ({ '--no': `${Math.ceil(digits * 8.5)}px` } as CSSProperties) : undefined
   return (
-    <>
-      <div className={cls(COLS, 'mx-(--pad) h-9.5 flex-none border-b-2 border-ink text-[13px] leading-none text-grey')} aria-hidden>
-        {head('', 'max-sm:hidden')}
-        {head('')}
-        {head('Song')}
-        {head('Album', WIDE)}
-        {head('Length', 'text-right max-sm:hidden')}
-        {head('Note', WIDE)}
-        {head('Listen')}
-        {head('')}
+    <Panel as="main" area="songs" className="@container flex flex-col overflow-hidden" style={style}>
+      <div className="cols rv-grid" aria-hidden>
+        <span className="rv-wide">No.</span>
+        <span />
+        <span>Song</span>
+        <span className="rv-artist">Artist</span>
+        <span className="rv-album">Album</span>
+        <span className="rv-wide justify-self-end">Length</span>
+        <span className="rv-listen">Listen</span>
+        <span />
       </div>
-      <ol ref={list} className="relative min-h-0 lg:flex-1 lg:snap-y lg:snap-mandatory lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain">
+      <ol ref={list} className="songs rv-songs relative min-h-0 lg:flex-1 lg:snap-y lg:snap-mandatory lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain">
         {rows.map((song, index) => (
           <Row key={song.id} song={song} index={index} going={going.has(song.id)} off={off} now={isNow(now, song.id) ? now : null} onMark={onMark} />
         ))}
-        <li ref={end} aria-hidden />
+        <li ref={end} className="rv-end" aria-hidden />
       </ol>
-      <p className="mx-(--pad) flex h-10 flex-none items-center justify-between border-t border-ink text-[13px] leading-none text-grey max-lg:hidden">
+      <p className="foot rv-foot say max-lg:hidden">
         <span>
           Songs {number(first)} to {number(Math.max(first, last))} of {number(rows.length)}
         </span>
         {last < rows.length && <span>Scroll for more</span>}
       </p>
-    </>
+    </Panel>
   )
 }

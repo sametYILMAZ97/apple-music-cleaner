@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import type { HomeView } from '../server/app.ts'
 import { api } from './api.ts'
-import { Zone } from './Band.tsx'
-import { Control, Field, Menu, Pick, Switch } from './Control.tsx'
+import { Control, Field, Led, Menu, Pick, Switch } from './Control.tsx'
 import { number, songs as songsText } from './measure.ts'
-import { Warn } from './ui.tsx'
+import { Panel } from './Panel.tsx'
+import { LevelBar } from './Rulers.tsx'
+import { cls, Warn } from './ui.tsx'
 
 /** The groups come from the optional song list. */
 const GROUPS = [
@@ -17,17 +18,16 @@ const GROUPS = [
   ['kept', 'Kept', 'Change your mind about songs you kept'],
 ] as const
 
-/** The server says the same when nothing fits. Then it stands here, above the control, and not under the band. */
+/** The server says the same when nothing fits. Then it stands here, above the control, and not in a notice. */
 export const NONE = 'There are no songs left for this choice.'
 /** The most songs of one round. */
 const ALL = 2000
 
 type Props = { home: HomeView; count: (group: string) => number; error: string; onOpen: (filter: object) => void }
 
-/** The lower row of the start page, left: another choice of songs for a new round. */
+/** The middle column of the start page: another choice of songs for a new round. */
 export function Other({ home, count, error, onOpen }: Props) {
   const [group, setGroup] = useState('')
-  const [near, setNear] = useState<string | null>(null)
   const [size, setSize] = useState(50)
   const [artist, setArtist] = useState('')
   const [genre, setGenre] = useState('')
@@ -38,8 +38,7 @@ export function Other({ home, count, error, onOpen }: Props) {
   const groups = GROUPS.filter(([value]) => !value || count(value) > 0)
   // A group disappears when its last song is decided.
   const picked = groups.some(([value]) => value === group) ? group : ''
-  const [, name, about] = groups.find(([value]) => value === (near ?? picked)) ?? groups[0]
-
+  // The counts of all rows are equally wide, so the bars stand in one column.
   const most = Math.max(...groups.map(([value]) => count(value)))
 
   // The server wants the name as it is in the library. Capitals may be different.
@@ -78,79 +77,49 @@ export function Other({ home, count, error, onOpen }: Props) {
   }
 
   return (
-    <Zone className="@container/other p-(--pad)">
-      <form onSubmit={start} className="grid content-start gap-x-[clamp(22px,2.2vw,44px)] gap-y-3 lg:grid-cols-[minmax(0,1fr)_clamp(404px,28vw,440px)]">
-        <header className="flex flex-wrap items-baseline gap-x-3.5 gap-y-0.75 lg:col-span-2">
-          <h2 className="head">Start with other songs</h2>
-          <p className="small quiet">
-            {name}: {about[0].toLowerCase() + about.slice(1)}.
-          </p>
-        </header>
+    <Panel area="other">
+      <form onSubmit={start} className="st-other">
+        <h2 className="head">Start with other songs</h2>
+        <div className="groups st-groups" role="radiogroup" aria-label="Which songs?" style={{ '--digits': number(most).length } as CSSProperties}>
+          {groups.map(([value, name, about]) => (
+            <label key={value} className={cls(picked === value && 'on')}>
+              {/* A real radio button, so the arrow keys move the choice. */}
+              <input className="sr-only" type="radio" name="group" value={value} checked={picked === value} onChange={() => setGroup(value)} />
+              <Led tone={picked === value ? 'blue' : undefined} />
+              <span className="min-w-0 flex-1">
+                <b>{name}</b>
+                <span className="say quiet block">{about}</span>
+              </span>
+              <LevelBar value={count(value)} of={home.songs} on={picked === value} />
+              <span className="mono">{number(count(value))}</span>
+            </label>
+          ))}
+        </div>
 
-        <fieldset
-          className="min-w-0 border-t-2 border-ink"
-          // The counts of all rows are equally wide, so the bars stand in one column.
-          style={{ '--count': most > 9999 ? '58px' : '46px' } as CSSProperties}
-          onPointerLeave={() => setNear(null)}
-          onBlur={() => setNear(null)}
-        >
-          <legend className="sr-only">Which songs?</legend>
-          {groups.map(([value, name, about]) => {
-            const songs = count(value)
-            return (
-              <label
-                key={value}
-                title={about}
-                // The head shows the text of the row under the pointer or with the focus.
-                onPointerEnter={() => setNear(value)}
-                className="group grid h-(--h) cursor-pointer grid-cols-[14px_minmax(0,1fr)_clamp(48px,16cqw-80px,72px)_var(--count)] items-center gap-x-2.5 border-b border-hair pr-3 pl-2.5 hover:bg-ink/4 has-checked:bg-ink/7 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 @min-[901px]/other:grid-cols-[14px_auto_minmax(0,1fr)_72px_var(--count)] @min-[901px]/other:gap-x-3"
-              >
-                <input
-                  className="size-3.5 cursor-pointer appearance-none rounded-full border-[1.5px] border-edge bg-face outline-none checked:border-ink checked:bg-[radial-gradient(var(--ink)_3.5px,var(--face)_4px)]"
-                  type="radio"
-                  name="group"
-                  value={value}
-                  checked={picked === value}
-                  onChange={() => setGroup(value)}
-                  onFocus={(e) => e.target.matches(':focus-visible') && setNear(value)}
-                />
-                <b className="min-w-30 font-display text-base/none font-semibold whitespace-nowrap group-has-checked:font-extrabold">{name}</b>
-                <span className="hidden text-[13px]/[1.15] whitespace-nowrap text-grey group-has-checked:text-soft @min-[901px]/other:block">{about}</span>
-                {/* The share of the library. */}
-                <span className="relative h-1.75 before:absolute before:inset-x-0 before:top-0.75 before:h-px before:bg-ink" aria-hidden>
-                  <i className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${Math.min(100, (songs / home.songs) * 100).toFixed(1)}%` }} />
-                </span>
-                <span className="measure text-right text-xl/none">{number(songs)}</span>
-              </label>
-            )
-          })}
-        </fieldset>
-
-        <div className="flex min-w-0 flex-col justify-between gap-2">
-          <Pick className="wide" label="How many?" value={size} options={[[20, '20'], [50, '50'], [100, '100'], [ALL, home.songs > ALL ? number(ALL) : 'All']]} onChange={setSize} />
-          {/* On a phone the hint is smaller, or its last word is cut. */}
-          <Field className="wide max-sm:[&_input]:placeholder:text-[clamp(12px,3.35vw,13px)]" label="Artist" list="artists" placeholder="Type a name, or leave it for all artists" value={artist} onChange={(e) => setArtist(e.target.value)} />
+        <div className="st-opts">
+          <Pick label="How many?" value={size} options={[[20, '20'], [50, '50'], [100, '100'], [ALL, home.songs > ALL ? number(ALL) : 'All']]} onChange={setSize} />
+          {/* HomeFit.ts sets the hint, a shorter one in a narrow field. */}
+          <Field label="Artist" list="artists" value={artist} onChange={(e) => setArtist(e.target.value)} />
           <datalist id="artists">
             {home.artists.map((a) => (
               <option key={a} value={a} />
             ))}
           </datalist>
-          <Menu className="wide" label="Genre" value={genre} options={[['', 'All genres'], ...home.genres.map((g) => [g, g] as const)]} onChange={setGenre} />
-          {/* On a phone this label needs two lines. */}
-          <Switch className="wide max-sm:[&_.lab]:leading-tight max-sm:[&_.lab]:whitespace-normal" label="Only titles I have from different artists" on={sameTitle} onChange={setSameTitle} />
-          <div aria-live="polite">
+          <Menu label="Genre" value={genre} options={[['', 'All genres'], ...home.genres.map((g) => [g, g] as const)]} onChange={setGenre} />
+          <Switch label="Only titles I have from different artists" on={sameTitle} onChange={setSameTitle} />
+          <div className="st-sum" aria-live="polite">
             {half ? (
-              <p className="small quiet">Pick a name from the list.</p>
+              <p className="say">Pick a name from the list.</p>
             ) : fits === 0 ? (
-              <Warn className="small">{NONE}</Warn>
+              <Warn className="say">{NONE}</Warn>
             ) : (
-              <p className="small text-balance">
+              <p className="say text-pretty">
                 {fits === undefined ? (
                   `Up to ${songsText(round)} that fit.`
                 ) : (
                   <>
                     You start with{' '}
-                    <b className="font-semibold">
+                    <b>
                       {number(round)} of {songsText(fits)}
                     </b>
                     .
@@ -165,6 +134,6 @@ export function Other({ home, count, error, onOpen }: Props) {
           </Control>
         </div>
       </form>
-    </Zone>
+    </Panel>
   )
 }

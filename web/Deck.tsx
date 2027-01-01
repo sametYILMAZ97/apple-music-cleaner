@@ -1,47 +1,50 @@
 import { animate, motion, useMotionValue } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Card as CardData, SessionView } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
 import { api, message, onChange, onPhone } from './api.ts'
-import { Band, Page, Sheet, Strip, Strips, Zone } from './Band.tsx'
-import { Control, Key, usePress, type Look } from './Control.tsx'
+import { Control, Key, Led, usePress, type Look } from './Control.tsx'
 import type { HeapRef } from './Heap.tsx'
-import { KeptZone, type KeptRef, type Seen } from './KeptZone.tsx'
+import { KeptBox, type KeptRef, type Seen } from './KeptBox.tsx'
 import { number, songs, songWord } from './measure.ts'
+import { Bay, Notice, Panel, Sheet, Shell, Top } from './Panel.tsx'
 import { RETURN } from './physics.ts'
-import { RedZone } from './RedZone.tsx'
-import { CountRuler, RoundRuler } from './Rulers.tsx'
+import { RemovedBox } from './RemovedBox.tsx'
+import { useTick } from './Ring.tsx'
+import { freeCircle } from './RingMeasure.ts'
+import { RoundRuler } from './Rulers.tsx'
 import * as sound from './sound.ts'
+import './Swipe.css'
+import { COLUMN, insetOf, recordSize } from './SwipeMeasure.ts'
 import { LEAN, SwipeRecord, type Lean, type Throw } from './SwipeRecord.tsx'
-import { SwipeRow, type Deed } from './SwipeRow.tsx'
-import { advance, landed, markedLine } from './SwipeState.ts'
-import { SwipeLine, SwipeText } from './SwipeText.tsx'
-import { SwipeTime } from './SwipeTime.tsx'
-import { calm, cls, spring } from './ui.tsx'
+import { SwipeRow, type Deed, type Use } from './SwipeRow.tsx'
+import { advance, landed, longFault, markedLine } from './SwipeState.ts'
+import { SwipeText, type Place } from './SwipeText.tsx'
+import { calm, cls, spring, useSize } from './ui.tsx'
 
 type Leaving = { key: number; card: CardData; decision: Decision; from: Throw; turn: number }
 type Returning = { decision: Decision; waits: boolean; seen: Seen | null }
 
 const TAUGHT = 'swipes-explained'
 const REST: Throw = { x: 0, y: 0, vx: 0, vy: 0 }
-/** A record lands long before this. Only for a zone that closes while the record is in the air. */
+/** A record lands long before this. Only for a box that closes while the record is in the air. */
 const LATEST = 4000
 
-/** The round is over: what happens now, and where to go. The counts stand in the side zones. */
+/** The round is over: what happens now, and where to go. The counts stand at the two boxes. */
 function Finished({ session, onMore, onReview, onExit }: { session: SessionView; onMore: () => void; onReview: () => void; onExit: () => void }) {
   const check = !onPhone && session.marked > 0
   return (
-    <div className="sw-end">
-      <h1 className="poster">Round finished</h1>
+    <div className="sp-end">
+      <h1>Round finished</h1>
       <p>
         {session.marked
           ? `Nothing is deleted yet. ${onPhone ? 'Check the marked songs on your Mac.' : 'You can stop here and check the list later.'}`
           : 'No songs are marked for deletion.'}
       </p>
       <div>
-        {session.more > 0 && <Control tone="ink" end="right" onClick={onMore}>Next {songs(session.more)}</Control>}
-        {check && <Control tone={session.more ? undefined : 'ink'} end="right" onClick={onReview}>Check {number(session.marked)} marked {songWord(session.marked)}</Control>}
-        <Control tone={session.more || check ? undefined : 'ink'} end="right" onClick={onExit}>Back to the start page</Control>
+        {session.more > 0 && <Control tone="blue" onClick={onMore}>Next {songs(session.more)}</Control>}
+        {check && <Control tone={session.more ? undefined : 'blue'} onClick={onReview}>Check {number(session.marked)} marked {songWord(session.marked)}</Control>}
+        <Control tone={session.more || check ? undefined : 'blue'} onClick={onExit}>Back to the start page</Control>
       </div>
     </div>
   )
@@ -62,7 +65,7 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   const [rounds, setRounds] = useState(0)
   const [error, setError] = useState('')
   const [taught, setTaught] = useState(() => !!localStorage.getItem(TAUGHT))
-  /** Records that fly to a zone. They are decided, but the counts wait until they land. */
+  /** Records that fly to a box. They are decided, but the counts wait until they land. */
   const [air, setAir] = useState<ReadonlySet<string>>(new Set())
   /** The control of the decision the record leans to. */
   const [lean, setLean] = useState<{ deed: Decision; look: Look } | null>(null)
@@ -76,6 +79,11 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
   const record = useRef<HTMLDivElement>(null)
   /** The place of the record. It is also there when the round is finished, so Undo knows where the pieces must go. */
   const spot = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const { width, height } = useSize(stage)
+  const tick = useTick()
+  /** One column: the words leave this place for the record. */
+  const [low, setLow] = useState<Place | null>(null)
   const requests = useRef<Promise<unknown>>(Promise.resolve())
   const waiting = useRef(0)
   /** An undo has no answer yet. The song on top is not the one I will see, so nothing is decided until then. */
@@ -239,13 +247,15 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
     decide(decision)
   }, [session])
 
+  // A sound the browser did not allow yet has nothing to skip.
+  const canSkip = now.placed || now.source === 'music'
   const deeds: Record<Deed, () => void> = {
     remove: () => decide('remove'),
     keep: () => decide('keep'),
     later: () => decide('later'),
     undo,
     play: () => card && sound.toggle(card),
-    skip: sound.skip,
+    skip: () => canSkip && sound.skip(),
     full: () => card && sound.playFull(card.id),
   }
   const help = !!card && !taught
@@ -307,72 +317,75 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
 
   const shown = landed(session, air)
   const other = now.playing && !playing ? now.songId : null
-  const look = (deed: Deed): Look | undefined => (down === deed ? 'pressed' : lean?.deed === deed ? lean.look : undefined)
-  const ruler = (className: string) => <RoundRuler marks={shown.marks} className={className} />
+  const fault = longFault(now)
+  const use: Use = (deed, on = true) => ({
+    look: down === deed ? 'pressed' : lean?.deed === deed ? lean.look : undefined,
+    onClick: () => deeds[deed](),
+    disabled: deed === 'undo' ? !on : !card || !on,
+  })
+
+  const wide = innerWidth >= COLUMN
+  const size = recordSize(width, height, tick)
+  const place: Place = (!wide && low) || { size, x: width / 2, y: height / 2, ring: wide }
+  // A song and its other version can have rings of two sizes. The words must not move when one of them starts.
+  const longest = Math.max(0, card?.durationSec ?? 0, ...(card?.related.map((r) => r.durationSec) ?? []))
+  const room = { width, height, inset: insetOf(innerWidth), clear: freeCircle(size, longest, tick) }
 
   return (
-    <Page kind="swipe" colour={card?.clip?.colour ?? null} className="touch-none select-none [-webkit-touch-callout:none]">
-      <Band esc onBack={onExit}>
-        <p className="sw-where">
-          <b>{number(card ? session.done + 1 : session.done)}</b> of {number(session.total)}
-        </p>
-        {ruler('flex-1 max-lg:hidden')}
-        {/* One column has no red zone. The phone cannot open the list. */}
-        {shown.marked > 0 &&
-          (onPhone ? (
-            <p className="ml-auto text-[15px] font-semibold lg:hidden">{number(shown.marked)} marked</p>
-          ) : (
-            <Control className="ml-auto lg:hidden" end="right" onClick={onReview}>Check the list</Control>
-          ))}
-      </Band>
-      <Strips>{error && <Strip key="error">{error}</Strip>}</Strips>
-      <div className="border-b border-ink px-3 pt-2.5 pb-1 lg:hidden">{ruler('h-6')}</div>
+    <Shell
+      kind="swipe"
+      className="touch-none select-none [-webkit-touch-callout:none]"
+      top={
+        <Top esc onBack={onExit}>
+          <p className="count">
+            <b>{number(card ? session.done + 1 : session.done)}</b> of {number(session.total)}
+          </p>
+          <RoundRuler marks={shown.marks} />
+          {shown.marked > 0 &&
+            // The phone cannot open the list.
+            (onPhone ? (
+              <p className="sp-marked">
+                <Led tone="red" />
+                {number(shown.marked)} marked
+              </p>
+            ) : (
+              <Control className="w-auto min-w-(--w)" end="right" aria-label="Check the list" onClick={onReview}>
+                <Led tone="red" />
+                <span>
+                  <b>{number(shown.marked)}</b> marked
+                </span>
+              </Control>
+            ))}
+        </Top>
+      }
+      notices={[error && <Notice key="error">{error}</Notice>, fault && <Notice key="sound">{fault}</Notice>]}
+    >
+      <Bay area="out" name="Removed" value={shown.removed} line={markedLine(shown.marked, shown.removed)} action={<Control tone="red" keys="left" wide {...use('remove')}>Remove</Control>}>
+        <RemovedBox key={rounds} ref={heap} songs={session.removedDiscs} onLand={land} />
+      </Bay>
 
-      <RedZone
-        key={rounds}
-        ref={heap}
-        songs={session.removedDiscs}
-        value={shown.removed}
-        head="removed"
-        line={markedLine(shown.marked, shown.removed)}
-        onCheck={shown.marked ? onReview : undefined}
-        off={onPhone}
-        onLand={land}
-      />
-
-      {/* The record leaves this zone while it is dragged, so nothing cuts it, and it is above the other zones. */}
-      <Zone as="main" tone="tint" className="sw-song lg:z-2 lg:overflow-visible">
-        <div className={cls('sw-in', Math.max(shown.removed, shown.kept) >= 100 && 'wide', !card && 'invisible')}>
-          <div className="sw-spread">
-            {card && <SwipeText card={card} playing={other} />}
-            <div className="sw-disc">
-              <div ref={spot} className="sw-spot">
-                {next && <SwipeRecord key={`${next.id}-${round}`} card={next} role="next" pull={pull} />}
-                {card && <SwipeRecord key={cardKey} card={card} role="top" enterFrom={returning?.waits ? null : returning?.decision} seen={returning?.seen} waits={returning?.waits} pull={pull} turn={turn} record={record} onLean={onLean} onDecide={decide} />}
-                {leaving.map((l) => (
-                  <SwipeRecord key={`leaving-${l.key}`} card={l.card} role="leaving" leave={l} turn={l.turn} pull={pull} onGone={() => setLeaving((list) => list.filter((x) => x !== l))} />
-                ))}
-              </div>
-            </div>
-          </div>
-          {card ? (
-            <>
-              <SwipeLine card={card} playing={other} />
-              <SwipeTime card={card} now={now} />
-            </>
-          ) : (
-            // As high as the time, so the place of the record stays right.
-            <div className="sw-time h-[89px] box-content" />
+      <Panel as="main" area="stage" colour={card?.clip?.colour ?? null}>
+        <div ref={stage} className="sp-fill" style={{ '--in': `${room.inset}px`, '--clear': `${room.clear}px` } as CSSProperties}>
+          {width > 0 && (
+            <SwipeText card={card} now={now} playing={other} place={place} stage={wide ? room : null} onPlace={setLow}>
+              <Finished session={session} onMore={more} onReview={onReview} onExit={onExit} />
+            </SwipeText>
           )}
+          <div ref={spot} className="sp-spot" style={{ left: place.x - place.size / 2, top: place.y - place.size / 2, width: place.size, height: place.size }}>
+            {next && <SwipeRecord key={`${next.id}-${round}`} card={next} role="next" pull={pull} />}
+            {card && <SwipeRecord key={cardKey} card={card} role="top" enterFrom={returning?.waits ? null : returning?.decision} seen={returning?.seen} waits={returning?.waits} pull={pull} turn={turn} record={record} onLean={onLean} onDecide={decide} />}
+            {leaving.map((l) => (
+              <SwipeRecord key={`leaving-${l.key}`} card={l.card} role="leaving" leave={l} turn={l.turn} pull={pull} onGone={() => setLeaving((list) => list.filter((x) => x !== l))} />
+            ))}
+          </div>
         </div>
-        {!card && <Finished session={session} onMore={more} onReview={onReview} onExit={onExit} />}
-        {card && <CountRuler side="left" count={shown.removed} />}
-        {card && <CountRuler side="right" count={shown.kept} />}
-      </Zone>
+      </Panel>
 
-      <KeptZone ref={kept} songs={session.keptDiscs} value={shown.kept} head="kept" line="They stay in your library." onLand={land} />
+      <SwipeRow playing={playing} canSkip={canSkip} canUndo={!!session.last} use={use} />
 
-      <SwipeRow open={!!card} playing={playing} canSkip={!!now.source} canUndo={!!session.last} look={look} onDeed={(deed) => deeds[deed]()} />
+      <Bay area="in" name="Kept" value={shown.kept} line="They stay in your library." action={<Control tone="blue" keys="right" wide {...use('keep')}>Keep</Control>}>
+        <KeptBox ref={kept} songs={session.keptDiscs} onLand={land} />
+      </Bay>
 
       {/* One column: the edge of the screen says where the record went. */}
       {leaving.map(
@@ -393,22 +406,21 @@ export function Deck({ first, onExit, onReview }: { first: SessionView; onExit: 
         open={help}
         onClose={learned}
         title="Throw the record"
-        className="sw-how"
-        actions={<Control tone="ink" end="right" onClick={learned}>Got it</Control>}
+        className="sp-how"
+        actions={<Control tone="blue" onClick={learned}>Got it</Control>}
       >
         <ul>
           {WAYS.map(([key, way, text]) => (
             <li key={key}>
-              <Key className="size-7.5">{key}</Key>
+              <Key>{key}</Key>
               <span>
-                <b>{way}</b>
-                {text}
+                <b>{way}:</b> {text}
               </span>
             </li>
           ))}
         </ul>
         <p>You can also use the buttons{onPhone ? '' : ' or the arrow keys'}. Swiping deletes nothing, and you can undo.</p>
       </Sheet>
-    </Page>
+    </Shell>
   )
 }

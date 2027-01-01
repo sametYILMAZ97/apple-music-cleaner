@@ -1,40 +1,37 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { songs } from '../web/measure.ts'
-import { countNow, libraryScale, songMarks, type SongState } from '../web/RunMeasure.ts'
+import { countNow, fieldRoom, shared, songMarks, staysFor, type SongState } from '../web/RunMeasure.ts'
 
 test('a count has its word and its comma', () => {
   assert.deepEqual([songs(0), songs(1), songs(12345)], ['0 songs', '1 song', '12,345 songs'])
 })
 
-test('the library scale has one tall mark for each song the library lost', () => {
-  const s = libraryScale(1750, 1726, 672)!
-  const lost = s.marks.filter((m) => m.kind === 'lost')
-  assert.equal(lost.length, 24)
-  assert.equal(lost[0].at, 1750)
-  assert.equal(lost[23].at, 1727)
-  assert.equal(s.band, null)
-  assert.ok(s.before < s.after, 'it counts down from left to right')
-  assert.deepEqual(s.numbers.map((n) => n.at), [1740, 1735])
+test('the words of a deletion stay until its last record has come to rest', () => {
+  const end = 1_000_000
+  assert.ok(staysFor(end, end) > 1000)
+  assert.equal(staysFor(end - 700, end), staysFor(end, end) - 700, 'it fell before the last answer')
+  assert.equal(staysFor(end - 60_000, end), 0)
+  assert.equal(staysFor(0, end), 0, 'the page opened after the end')
 })
 
-test('the library scale stays readable for every loss and width', () => {
-  for (const before of [3, 40, 1750, 12345])
-    for (const lost of [1, 2, 7, 30, 200, 1234, 12345].filter((n) => n <= before))
-      for (const width of [300, 500, 672, 1000]) {
-        const s = libraryScale(before, before - lost, width)!
-        const name = `${before} - ${lost} at ${width}`
-        assert.ok(s.marks.length < 600, `${name}: ${s.marks.length} marks`)
-        assert.ok(s.marks.every((m) => m.at >= 0 && m.x >= -0.01 && m.x <= width + 0.01), name)
-        assert.ok(s.after - s.before > 90 || lost < 2, `${name}: the two counts are too close`)
-        s.numbers.forEach((n, i) => i && assert.ok(n.x - s.numbers[i - 1].x >= 47, `${name}: numbers too close`))
-        if (!s.band) assert.equal(s.marks.filter((m) => m.kind === 'lost').length, lost, name)
-      }
+test('the words and the heap share the red field', () => {
+  // The field of the page at 1280 x 760, with words that need 440 px.
+  const room = fieldRoom(648, 440)
+  assert.equal(room.high, 178)
+  assert.equal(room.tight, false)
+  assert.equal(room.tall(150), 648 - 150 - 34)
+  assert.ok(room.tall(room.high) >= 436, 'a full heap still stays below the words')
+  assert.equal(fieldRoom(1000, 300).high, 450, 'never more than 45 %')
+  assert.equal(fieldRoom(648, 560).tight, true)
+  assert.deepEqual([fieldRoom(400, 500).high, fieldRoom(400, 500).tall(0)], [0, 500], 'the words are never cut')
 })
 
-test('there is no library scale when nothing was lost', () => {
-  assert.equal(libraryScale(1750, 1750, 600), null)
-  assert.equal(libraryScale(1750, 1751, 600), null)
+test('the rows in view share the room that is left', () => {
+  assert.equal(shared([58, 58, 58], 30, 16), 68)
+  assert.equal(shared([58, 78, 58], 30, 16), 73, 'a high row does not grow')
+  assert.equal(shared([58, 58], 200, 16), 74, 'not more than 16 px')
+  assert.equal(shared([58], 0, 16), 58)
 })
 
 test('a mark stands for more songs only when there is no room', () => {

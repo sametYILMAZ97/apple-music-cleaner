@@ -389,7 +389,8 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
 
     'GET /api/review'() {
       const view = reviewView()
-      clips.want(view.songs)
+      // A missing link counts for the backup, a missing colour does not. So the links come first.
+      clips.want([...view.songs.filter((s) => !s.clip), ...view.songs])
       return view
     },
 

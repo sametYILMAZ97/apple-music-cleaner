@@ -1,14 +1,47 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReviewSong, ReviewView, RunView } from '../server/app.ts'
 import { api, message } from './api.ts'
-import { Band, Page, Strip, Strips, Zone } from './Band.tsx'
+import { BandHeap } from './BandHeap.tsx'
 import { Control } from './Control.tsx'
-import { songWord } from './measure.ts'
-import { RedZone } from './RedZone.tsx'
+import { songs } from './measure.ts'
+import { Notice, Panel, Shell, Top } from './Panel.tsx'
+import './Review.css'
 import { ReviewAsk, ReviewBefore } from './ReviewBefore.tsx'
 import { ReviewRows } from './ReviewRows.tsx'
 import { isNow, ReviewDisplay } from './ReviewSound.tsx'
 import * as sound from './sound.ts'
+
+/** One column, as in style.css. */
+const ONE = '(max-width: 1023px)'
+const useOneColumn = () =>
+  useSyncExternalStore(
+    (tell) => {
+      const window = matchMedia(ONE)
+      window.addEventListener('change', tell)
+      return () => window.removeEventListener('change', tell)
+    },
+    () => matchMedia(ONE).matches,
+  )
+
+/** The red band: the headline at the left, the low heap at its right end. In one column the heap has its own box below. `heap`: there is or was a song. */
+function RedBand({ view, one, heap }: { view: ReviewView; one: boolean; heap: boolean }) {
+  const headline = useRef<HTMLHeadingElement>(null)
+  const going = view.songs.map(({ id, clip }) => ({ id, artworkUrl: clip?.artworkUrl ?? null, colour: clip?.colour ?? null }))
+  return (
+    <>
+      {/* Before the heap in the page: the heap measures it as soon as it is there. */}
+      <h1 ref={headline} className="big rv-head">
+        {songs(going.length)} <span>marked</span>
+      </h1>
+      {!one && <BandHeap songs={going} beside={headline} />}
+      {one && heap && (
+        <div className="relative h-35">
+          <BandHeap songs={going} />
+        </div>
+      )}
+    </>
+  )
+}
 
 /** The old song when nothing in it changed, so its row is not drawn again. */
 const same = (old: ReviewSong, next: ReviewSong) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)
@@ -28,6 +61,7 @@ export function Review({ onExit, onSwipe, onRun }: { onExit: () => void; onSwipe
   /** The error of the questions in the background. Only this one goes away by itself. */
   const lost = useRef('')
   const now = sound.useSound()
+  const one = useOneColumn()
 
   function show(next: ReviewView, turn: number) {
     if (turn < shown.current) return
@@ -106,58 +140,51 @@ export function Review({ onExit, onSwipe, onRun }: { onExit: () => void; onSwipe
 
   const song = rows.find((s) => isNow(now, s.id))
   return (
-    <Page kind="list">
-      <Band onBack={onExit} off={starting} right={rows.length > 0 && <span className={song ? 'max-md:hidden' : ''}>Nothing is deleted yet.</span>}>
-        {song && <ReviewDisplay key={song.id} now={now} song={song} />}
-      </Band>
-      <Strips>
-        {error && <Strip key={error}>{error}</Strip>}
-        {now.failed && rows.some((s) => s.id === now.songId) && <Strip key="sound">{now.note}</Strip>}
-      </Strips>
+    <Shell
+      kind="list"
+      top={
+        <Top onBack={onExit} off={starting} right={rows.length > 0 && !(song && one) && 'Nothing is deleted yet.'}>
+          {song && <ReviewDisplay key={song.id} now={now} song={song} />}
+        </Top>
+      }
+      notices={[
+        error && <Notice key={error}>{error}</Notice>,
+        now.failed && rows.some((s) => s.id === now.songId) && <Notice key="sound">{now.note}</Notice>,
+      ]}
+    >
+      <Panel area="band" red>
+        {view && <RedBand view={view} one={one} heap={rows.length > 0} />}
+      </Panel>
 
-      {view ? (
-        <RedZone
-          songs={view.songs.map(({ id, clip }) => ({ id, artworkUrl: clip?.artworkUrl ?? null, colour: clip?.colour ?? null }))}
-          value={n}
-          head={`${songWord(n)} marked`}
-          line={n ? 'They wait here until you delete them.' : ''}
-        />
-      ) : (
-        <Zone as="aside" tone="red" className="side" />
-      )}
-
-      {/* One box for both zones under 1,024 px, so the lower one can stay at the edge of the window. */}
-      <div className="lg:contents">
+      {/* One box for both panels under 1,024 px, so the lower one can stay at the edge of the window. */}
+      <div className="flex min-w-0 flex-col gap-(--gap) max-lg:[grid-area:2/1/4/2] lg:contents">
         {!view ? (
           <>
-            <Zone as="main" className="p-(--pad)">
+            <Panel as="main" area="songs" className="p-(--pad)">
               {!error && (
-                <p className="small quiet" role="status">
+                <p className="quiet text-[13px]" role="status">
                   Loading…
                 </p>
               )}
-            </Zone>
-            <Zone as="aside" className="border-ink lg:border-l" />
+            </Panel>
+            <Panel as="aside" area="before" className="max-lg:hidden" />
           </>
         ) : rows.length ? (
           <>
-            <Zone as="main" className="@container flex flex-col">
-              <h1 className="sr-only">Marked songs</h1>
-              <ReviewRows rows={rows} going={going} off={starting} onMark={mark} />
-            </Zone>
+            <ReviewRows rows={rows} going={going} off={starting} onMark={mark} />
             <ReviewBefore view={view} off={starting} onAsk={() => setAsk(true)} onTest={() => void run(n)} onAllow={() => void allow()} />
           </>
         ) : (
-          <Zone as="main" className="col-span-2 grid content-center justify-items-start gap-4 p-(--pad) max-lg:py-12">
-            <h1 className="poster text-[clamp(40px,7vw,110px)] text-balance">No songs are marked</h1>
-            <p className="max-w-[46ch] font-display text-[clamp(19px,1.7vw,26px)] leading-tight font-bold">Swipe left on a song to mark it. It then waits here until you delete it.</p>
-            <Control tone="ink" end="right" className="mt-2 w-75 max-w-full" onClick={onSwipe}>
+          <Panel as="main" className="grid content-center justify-items-start gap-4 p-(--pad) max-lg:py-12 lg:[grid-area:2/1/3/-1]">
+            <h2 className="big text-[clamp(40px,7vw,110px)] whitespace-normal text-balance">No songs are marked</h2>
+            <p className="max-w-[46ch] text-[clamp(19px,1.7vw,26px)] leading-tight font-bold text-balance">Swipe left on a song to mark it. It then waits here until you delete it.</p>
+            <Control tone="blue" end="right" className="mt-2 w-75 max-w-full" onClick={onSwipe}>
               Swipe songs
             </Control>
-          </Zone>
+          </Panel>
         )}
       </div>
       {view && <ReviewAsk view={view} open={ask} onClose={() => setAsk(false)} onDelete={(typed) => void run(typed)} />}
-    </Page>
+    </Shell>
   )
 }

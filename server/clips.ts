@@ -15,12 +15,15 @@ function smallCover(artworkUrl: string | null): URL | undefined {
   return url.protocol === 'https:' && url.hostname.endsWith('.mzstatic.com') ? url : undefined
 }
 
-export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 3100, retryMs = 30_000 } = {}) {
+export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 3100, coverGapMs = 100, retryMs = 30_000 } = {}) {
   let wanted: Song[] = []
   let running = false
-  let resting = false
+  /** The search had trouble. No searches before this time, but colours go on. */
+  let searchFrom = 0
+  let failures = 0
   /** The cover server had trouble. No colours before this time. */
   let coloursFrom = 0
+  let retry: NodeJS.Timeout | undefined
   let waiters: (() => void)[] = []
   let coloured: (songId: string) => void = () => {}
   const wake = () => {
@@ -70,19 +73,24 @@ export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 31
     }
   }
 
-  /** One request at a time, with a gap after each search. Failures are retried later and never cached. */
+  /** One request at a time, with a gap after each request. Failures are retried later and never cached. */
   async function run() {
     if (running) return
     running = true
-    let failures = 0
-    const next = () => wanted.find((s) => !store.clip(s.id) || (Date.now() >= coloursFrom && store.colourMissing(s.id)))
+    clearTimeout(retry)
+    let now = 0
+    const next = () => {
+      now = Date.now()
+      return wanted.find((s) => (store.clip(s.id) ? now >= coloursFrom && store.colourMissing(s.id) : now >= searchFrom))
+    }
     for (let song; (song = next()); ) {
       const known = store.clip(song.id)
       if (known) {
-        // A clip from before the app knew colours. The cover server has no limit like the search, so no gap.
+        // A clip with no colour yet, or with one from an older rule. There can be hundreds, so they go one by one with a short gap.
         const found = await colour(known.artworkUrl)
         if (found !== undefined) store.saveColour(song.id, found)
         if (found) coloured(song.id)
+        if (smallCover(known.artworkUrl)) await sleep(coverGapMs)
         continue
       }
       try {
@@ -101,13 +109,14 @@ export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 31
         await sleep(gapMs)
       } catch (err) {
         console.warn(`Preview search paused: ${err instanceof Error ? err.message : err}`)
-        resting = true
+        searchFrom = Date.now() + Math.min(retryMs * 2 ** failures++, 600_000)
         wake()
-        await sleep(Math.min(retryMs * 2 ** failures++, 600_000))
-        resting = false
       }
     }
     running = false
+    // Something may still wait for the end of a pause. Nobody else would start it again.
+    const pauses = [searchFrom, coloursFrom].filter((from) => from > now)
+    if (pauses.length) retry = setTimeout(run, Math.min(...pauses) - Date.now()).unref()
   }
 
   return {
@@ -123,11 +132,11 @@ export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 31
     /** Moves one song to the front and waits a moment. Undefined means: not known yet, use Music. */
     async get(song: Song, waitMs = 1200): Promise<Clip | undefined> {
       const known = store.clip(song.id)
-      if (known || resting) return known
+      if (known || Date.now() < searchFrom) return known
       wanted = [song, ...wanted.filter((s) => s !== song)]
       void run()
       const deadline = AbortSignal.timeout(waitMs)
-      while (!deadline.aborted && !resting && !store.clip(song.id)) {
+      while (!deadline.aborted && Date.now() >= searchFrom && !store.clip(song.id)) {
         await new Promise<void>((resolve) => {
           waiters.push(resolve)
           deadline.addEventListener('abort', () => resolve(), { once: true })

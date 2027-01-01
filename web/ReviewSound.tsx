@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Display } from './Band.tsx'
+import { Display } from './Panel.tsx'
 import * as sound from './sound.ts'
 import type { ReviewSong } from '../server/app.ts'
 
@@ -27,7 +27,7 @@ function useFrames(placed: boolean, show: () => void) {
   }, [placed])
 }
 
-/** The display in the band: the song that plays, its place, its length, and the kind of sound. */
+/** The dark display in the top panel: the song that plays, its place, its length, and the kind of sound. */
 export function ReviewDisplay({ now, song }: { now: Now; song: ReviewSong }) {
   const [at, setAt] = useState<ReturnType<typeof sound.place>>(null)
   // Only a new second draws it again.
@@ -38,23 +38,13 @@ export function ReviewDisplay({ now, song }: { now: Now; song: ReviewSong }) {
   const known = now.placed ? at : null
   return (
     <Display
-      className="max-lg:max-w-none! max-sm:[&_.q]:hidden [&_.t]:text-ellipsis [&_.t]:py-1"
+      className="max-lg:flex-1 max-sm:[&_.say]:hidden max-lg:[&_.t]:flex-1"
       title={song.title}
       at={known?.seconds}
       length={known?.length ?? song.durationSec}
       playing={now.playing}
-      // The error stands in its strip, not here.
+      // The error stands in its notice, not here.
       kind={now.failed ? 'Playing in Music' : kind(now.note)}
     />
   )
-}
-
-/** The place in the song as a line on the lower rule of its row. */
-export function PlaceLine({ placed }: { placed: boolean }) {
-  const line = useRef<HTMLSpanElement>(null)
-  useFrames(placed, () => {
-    const at = sound.place()
-    if (line.current) line.current.style.transform = `scaleX(${at ? Math.min(1, at.seconds / at.length) : 0})`
-  })
-  return placed && <span ref={line} className="absolute inset-x-0 bottom-0 h-1 origin-left bg-ink" style={{ transform: 'scaleX(0)' }} aria-hidden />
 }

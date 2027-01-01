@@ -1,0 +1,154 @@
+@layer theme, base, components, utilities;
+
+/* The swipe page. What all pages share is in style.css. */
+@layer components {
+  .sp-fill { position: absolute; inset: 0; }
+
+  /* ---- The stage ---- */
+
+  /* From below: the shadow of the record (0), the words and the ring (1), the record (2), a record that leaves (3). */
+  .sp-spot { position: absolute; }
+  .sp-words { z-index: 1; color: var(--on); --grey: var(--on); --warn: var(--on); --focus: var(--on); }
+  .sp-ring { position: absolute; pointer-events: none; }
+
+  /* The four corners. Beside the title and the note stands an unseen circle, so each line ends before the ring. */
+  .sp-corner { position: absolute; }
+  .sp-corner.tl { left: var(--in); top: var(--in); width: calc(50% - var(--in)); height: calc(50% - var(--in)); }
+  .sp-corner.tr { right: var(--in); top: var(--in); width: calc(50% - var(--in)); height: calc(50% - var(--in)); text-align: right; }
+  .sp-corner.bl { left: var(--in); bottom: var(--in); width: calc(50% - var(--in)); }
+  .sp-corner.br { right: var(--in); bottom: var(--in); width: 150px; }
+  .sp-round { width: 100%; height: 100%; }
+  .tl > .sp-round { float: right; shape-outside: circle(var(--clear) at 100% 100%); }
+  .tr > .sp-round { float: left; shape-outside: circle(var(--clear) at 0% 100%); }
+
+  .sp-words h1 { margin-left: -0.04em; padding-bottom: 0.03em; font: 800 20px/0.88 var(--font-display); letter-spacing: -0.045em; }
+  .sp-by { padding-top: 0.55em; font: 700 calc(clamp(18px, 1.5vw, 28px) * var(--less, 1))/1.1 var(--font-display); letter-spacing: -0.02em; }
+  [data-break] > :is(h1, .sp-by) { overflow-wrap: anywhere; word-break: break-all; }
+
+  .sp-note { font: 800 clamp(17px, 1.35vw, 25px)/1.1 var(--font-display); letter-spacing: -0.025em; }
+  .sp-note + .sp-services { padding-top: 10px; }
+  .sp-services { line-height: 1.6; white-space: nowrap; }
+  .sp-services svg { display: inline-block; margin-left: 8px; vertical-align: -3px; }
+
+  /* The facts: lines of one length. SwipeFit.ts sets the width of each row. */
+  .sp-facts .fact, .sp-also-head { border-top: 1px solid currentColor; }
+  .sp-facts dd { overflow-wrap: normal; }
+  /* A number never breaks, also in the last step. */
+  .sp-facts dd.mono { white-space: nowrap; }
+  .sp-pair { display: contents; }
+  .sp-also-head { padding-top: 7px; white-space: nowrap; }
+  .sp-also { display: flex; align-items: center; gap: 10px; padding-top: 6px; }
+  .sp-also .art { width: calc(var(--h) - 2px); height: calc(var(--h) - 2px); }
+  /* It takes the room that is left, so SwipeFit.ts measures the room and not a short title. */
+  .sp-also p { flex: 1; min-width: 0; font: italic 400 14px/1.25 var(--font-say); }
+  .sp-also b { display: block; font: 700 clamp(15px, 0.9vw, 17px)/1.15 var(--font-display); }
+  .sp-also .brief { display: none; }
+  .sp-more { padding-top: 5px; white-space: nowrap; }
+  .sp-more.one { display: none; }
+  /* How this corner gives way, one step after the other. */
+  [data-slim~='one'] { .sp-also + .sp-also, .sp-more.two { display: none; } .sp-more.one { display: block; } }
+  [data-slim~='pair'] {
+    dt { display: none; }
+    .fact { display: block; }
+    .sp-pair { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 10px; border-top: 1px solid currentColor; }
+    .sp-pair .fact { border: 0; }
+  }
+  [data-slim~='brief'] .sp-also p > span:not(.who) { display: none; }
+  [data-slim~='bare'] .sp-also .art { display: none; }
+  [data-slim~='other'] { .sp-also .full { display: none; } .sp-also .brief { display: block; } }
+  [data-slim~='tiny'] .sp-facts dd:not(.mono) { font-size: 12px; }
+  [data-slim~='break'] :is(dd, p) { overflow-wrap: anywhere; }
+
+  /* The last step of the dark display: only the place and the length. */
+  .lcd.bare .say { display: none; }
+  .lcd.bare .time { margin-top: 0; }
+
+  /* Two thin arrows: where the record flies to. They end before the ring. */
+  .sp-axis { position: absolute; top: 50%; width: calc(50% - var(--clear) - var(--in) - 8px); border-top: 1px solid currentColor; }
+  .sp-axis span { position: absolute; top: -25px; font: italic 400 14.5px/1 var(--font-say); }
+  .sp-axis::before { content: ''; position: absolute; top: -5px; width: 9px; height: 9px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; }
+  .sp-axis.left { left: var(--in); }
+  .sp-axis.left::before { left: 1px; rotate: 45deg; }
+  .sp-axis.right { right: var(--in); }
+  .sp-axis.right span { right: 0; }
+  .sp-axis.right::before { right: 1px; rotate: -135deg; }
+
+  .sp-words:has([data-slim~='over']) .sp-axis { display: none; }
+
+  /* The round is finished: one block in the middle, no record. */
+  .sp-end { display: grid; container-type: inline-size; place-content: center; justify-items: center; gap: clamp(20px, 3vh, 36px); height: 100%; padding: 0 16px; text-align: center; }
+  .sp-end h1 { margin: 0; font-size: min(10cqw, 130px); line-height: 0.84; white-space: nowrap; }
+  .sp-end > p { max-width: 30em; font: 700 clamp(19px, 1.5vw, 26px)/1.25 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
+  .sp-end > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .sp-end .ctl { width: 216px; }
+
+  /* ---- The row of controls ---- */
+
+  .sp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; }
+  .sp-bar > div { display: flex; gap: 8px; }
+  .sp-bar .ctl { width: var(--w); }
+  /* The signs take the place of the words in one column. */
+  .sp-bar .ctl > svg { display: none; }
+
+  /* On the phone "23 marked" is no control. */
+  .sp-marked { display: flex; align-items: center; gap: 9px; margin-left: auto; padding-right: 8px; font: 600 15px/1 var(--font-display); white-space: nowrap; }
+
+  /* ---- The sheet of the first use ---- */
+
+  .sheet.sp-how li { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 12px; font-weight: 500; }
+  .sheet.sp-how li b { font: 700 16px/1.2 var(--font-display); }
+
+  @media (max-width: 1279px) {
+    .sp-end .ctl { width: min(216px, 33.3cqw - 20px); }
+  }
+
+  /* ---- One column, and the phone ---- */
+
+  @media (max-width: 1023px) {
+    .sp-column { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 12px 14px; }
+    .sp-column > :not(.sp-disc) { flex: none; }
+    .sp-column h1 { margin-top: 6px; font-size: 44px; text-wrap: balance; }
+    .sp-column .sp-note { font-size: 15px; }
+    .sp-column .sp-by { padding-top: 6px; font-size: 20px; overflow-wrap: anywhere; }
+    /* The place of the record. */
+    .sp-disc { flex: 1; min-height: 0; }
+    .sp-line { font: 600 15px/1.25 var(--font-display); overflow-wrap: anywhere; }
+    .sp-other { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; font: 600 15px/1.25 var(--font-display); overflow-wrap: anywhere; }
+    /* The display is one row: the place, the length, the note. It is high enough for two lines, so a new note moves nothing. */
+    .sp-column .lcd { display: flex; flex-direction: row-reverse; align-items: center; justify-content: flex-end; gap: 14px; min-height: 48px; margin-top: 8px; padding: 6px 12px; }
+    .sp-column .lcd .time { flex: none; margin: 0; }
+    .sp-column .lcd .at { font-size: 20px; }
+    .sp-column .lcd .len { font-size: 14px; }
+    .sp-column .lcd .say { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+
+    /* What gives way for the record on a low screen. */
+    [data-slim~='facts'] .sp-line { display: flex; white-space: pre; }
+    [data-slim~='facts'] .sp-line > :first-child { overflow: hidden; text-overflow: ellipsis; }
+    [data-slim~='facts'] .sp-line > :last-child { flex: none; }
+    [data-slim~='also'] .sp-other { display: none; }
+    [data-slim~='title'] .sp-by { padding-top: 4px; font-size: 16px; }
+    [data-slim~='cut'] h1 { display: -webkit-box; overflow: hidden; line-height: 1; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    [data-slim~='cut'] .sp-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    [data-slim~='cut'] .sp-note { display: none; }
+
+    /* A phone held sideways: the words at the left, the record at the right with the full height. */
+    @media (max-height: 480px) and (orientation: landscape) {
+      .sp-column { justify-content: center; padding: 6px 14px; }
+      .sp-column > :not(.sp-disc) { width: calc(50% - 7px); }
+      .sp-disc { position: absolute; inset: 0 0 0 50%; }
+      .sp-column .lcd { min-height: 0; margin-top: 4px; padding-block: 4px; }
+      /* The length stands in the display too. */
+      [data-slim~='cut'] { .sp-line { display: none; } .sp-by { padding-top: 0; } h1 { margin-top: 0; -webkit-line-clamp: 1; } }
+    }
+
+    .sp-end h1 { font-size: clamp(44px, 15cqw, 96px); white-space: normal; }
+    .sp-end > div { justify-self: stretch; }
+    .sp-end .ctl { width: min(100%, 420px); }
+
+    .sp-bar { display: grid; grid-template-columns: var(--h) minmax(0, 1fr) var(--h) minmax(0, 1fr); }
+    .sp-bar > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-column: 1 / -1; order: -1; }
+    .sp-bar .ctl { width: 100%; padding: 0; }
+    .sp-bar .ctl > svg { display: block; width: 20px; height: 20px; }
+    .sp-bar .ctl > svg + span { display: none; }
+  }
+}

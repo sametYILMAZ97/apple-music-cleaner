@@ -2,66 +2,39 @@ import type { Decision } from '../server/deck.ts'
 import { onPhone } from './api.ts'
 import { Control, type Look } from './Control.tsx'
 import { Icon } from './Icon.tsx'
+import { Panel } from './Panel.tsx'
 
-/** What a control of this row does. The keys of the page use the same names. */
+/** What a control of this page does. The keys use the same names. */
 export type Deed = Decision | 'play' | 'skip' | 'full' | 'undo'
+/** The state of a control and what it does. `on`: it can be used now. */
+export type Use = (deed: Deed, on?: boolean) => { look?: Look; onClick: () => void; disabled: boolean }
 
-type Props = {
-  /** The round has a song on top. */
-  open: boolean
-  playing: boolean
-  canSkip: boolean
-  canUndo: boolean
-  look: (deed: Deed) => Look | undefined
-  onDeed: (deed: Deed) => void
-}
+type Props = { playing: boolean; canSkip: boolean; canUndo: boolean; use: Use }
 
 /**
- * The row of controls. All are equally wide. Remove stands under the red zone, Keep under the blue one.
- * In one column: the three sounds, and below them Undo and the three throws.
+ * The row of controls under the stage. All are equally wide. Remove and Keep stand in the same line, under their own boxes.
+ * One column has no boxes: the three sounds, and below them Undo, Remove, Later and Keep.
  */
-export function SwipeRow({ open, playing, canSkip, canUndo, look, onDeed }: Props) {
-  const use = (deed: Deed, on = open) => ({ look: look(deed), onClick: () => onDeed(deed), disabled: !on })
-  return (
-    <footer className="sw-row">
-      <div>
-        <p className="caption rule">Throw left</p>
-        <Control tone="red" keys="left" {...use('remove')}>Remove</Control>
-      </div>
-      <div className="sw-mid">
-        <div className="sw-sound">
-          <p className="caption rule">Sound</p>
-          <div className="sw-set">
-            <Control keys="Space" {...use('play')}>{playing ? 'Pause' : 'Play'}</Control>
-            <Control keys="F" aria-label="15 seconds forward" {...use('skip', open && canSkip)}>
-              <span>
-                15 s<span className="max-lg:hidden"> forward</span>
-              </span>
-            </Control>
-            <Control keys="P" title={onPhone ? 'Plays in Music on your Mac' : 'Plays in Music'} {...use('full')}>Full song</Control>
-          </div>
-        </div>
-        <div className="sw-set">
-          <div>
-            <p className="caption rule">Last throw</p>
-            <Control keys="Z" {...use('undo', canUndo)}>
-              <Icon name="undo" className="size-5 lg:hidden" />
-              <span className="max-lg:sr-only">Undo</span>
-            </Control>
-          </div>
-          <div>
-            <p className="caption rule">Throw up</p>
-            <Control keys="up" {...use('later')}>
-              <Icon name="up" className="size-5 lg:hidden" />
-              <span className="max-lg:sr-only">Later</span>
-            </Control>
-          </div>
-        </div>
-      </div>
-      <div>
-        <p className="caption rule">Throw right</p>
-        <Control tone="blue" keys="right" {...use('keep')}>Keep</Control>
-      </div>
-    </footer>
-  )
-}
+export const SwipeRow = ({ playing, canSkip, canUndo, use }: Props) => (
+  <Panel as="footer" area="bar" className="sp-bar">
+    <Control keys="Z" aria-label="Undo" {...use('undo', canUndo)}>
+      <Icon name="undo" />
+      <span>Undo</span>
+    </Control>
+    <div>
+      <Control keys="Space" {...use('play')}>{playing ? 'Pause' : 'Play'}</Control>
+      <Control keys="F" aria-label="15 s forward" {...use('skip', canSkip)}>
+        <span>
+          15 s<span className="max-xl:hidden"> forward</span>
+        </span>
+      </Control>
+      <Control keys="P" title={onPhone ? 'Plays in Music on your Mac' : 'Plays in Music'} {...use('full')}>Full song</Control>
+    </div>
+    <Control className="lg:hidden" tone="red" {...use('remove')}>Remove</Control>
+    <Control keys="up" aria-label="Later" {...use('later')}>
+      <Icon name="up" />
+      <span>Later</span>
+    </Control>
+    <Control className="lg:hidden" tone="blue" {...use('keep')}>Keep</Control>
+  </Panel>
+)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
 import type { Mark } from '../server/app.ts'
-import { clock, countMarks, number, roundPlaces, timeMarks } from './measure.ts'
+import { levelPlaces, libraryMarks, number, roundPlaces, songs } from './measure.ts'
 import { cls, useSize } from './ui.tsx'
 
 // Measuring parts. Each one shows real numbers: what it draws is worked out in measure.ts.
@@ -17,72 +17,57 @@ function useFresh(keys: string[], measured: boolean) {
   return (key: string) => next.get(key)
 }
 
+/** The marks grow one after the other, from left to right, in 400 ms. */
+const wait = (i: number, count: number) => ({ '--wait': `${Math.round((i / count) * 200)}ms` }) as CSSProperties
+
 /**
- * The ruler of a round: one place for each song, in order. Kept is a blue mark up from the base line, removed a red mark down,
- * the song of now a tall ink mark, a song to come a short grey one.
+ * The ruler of a round: one line, one mark for each song. First the decisions in their order: kept is blue, removed is red.
+ * Then a tall black mark for the song of now, and grey ones for the songs to come.
  * `marks`: the decision of each song of the round. `sweep`: the marks grow from left to right when the page opens.
+ * `strip`: on a strong colour it lies on a light strip, so blue and red can be read on every cover.
  */
-export function RoundRuler({ marks, sweep = false, className }: { marks: readonly Mark[]; sweep?: boolean; className?: string }) {
+export function RoundRuler({ marks, sweep = false, strip = false, className }: { marks: readonly Mark[]; sweep?: boolean; strip?: boolean; className?: string }) {
   const box = useRef<HTMLSpanElement>(null)
   const { width } = useSize(box)
-  const { places, per } = roundPlaces(marks, width)
+  const { places, per } = roundPlaces(marks, width, strip ? 1.8 : 4)
   const fresh = useFresh(places.map((p, i) => `${i}${p}`), width > 0)
   const count = (kind: Mark) => marks.filter((m) => m === kind).length
-  const text = `This round: ${count('keep')} kept, ${count('remove')} removed, ${count(null)} to go.`
-  return (
-    <span ref={box} className={cls('ruler-round', className)} role="img" aria-label={text} title={per > 1 ? `One mark is ${per} songs.` : undefined}>
+  // In a narrow ruler the marks are thinner, so two of them never touch.
+  const room = width / places.length
+  const look = { '--mark': `${!width || room >= (strip ? 5.5 : 4) ? 3 : room >= 3 ? 2 : 1}px` } as CSSProperties
+  const ruler = (own?: string) => (
+    <span ref={box} className={cls('round', own)} style={look} role="img" aria-label={`${number(count('keep'))} kept, ${number(count('remove'))} removed`} title={per > 1 ? `One mark stands for ${per} songs. It shows what most of them got.` : undefined}>
       {places.map((p, i) => {
         const key = `${i}${p}`
-        const grows = p !== 'come' && (sweep ? !fresh(key) : fresh(key))
-        return <i key={key} className={cls(p, grows && 'fresh')} style={sweep && grows ? ({ '--wait': `${Math.round((i / places.length) * 600)}ms` } as CSSProperties) : undefined} />
+        const grows = sweep ? !fresh(key) : p !== 'come' && fresh(key)
+        return <i key={key} className={cls(p, grows && 'fresh')} style={sweep && grows ? wait(i, places.length) : undefined} />
       })}
+    </span>
+  )
+  return strip ? <span className={cls('round-strip', className)}>{ruler()}</span> : ruler(className)
+}
+
+/** The ruler of the library: black marks are the share of the songs that is checked, grey ones are still to check. `sweep`: see above. */
+export function LibraryRuler({ done, total, sweep = false, className }: { done: number; total: number; sweep?: boolean; className?: string }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const { width } = useSize(box)
+  const marks = libraryMarks(done, total, width)
+  return (
+    <span ref={box} className={cls('library', className)} role="img" aria-label={`${number(done)} of ${songs(total)} ${total === 1 ? 'is' : 'are'} checked`}>
+      {Array.from({ length: marks.count }, (_, i) => (
+        <i key={i} className={cls(i < marks.done && 'done', sweep && 'fresh')} style={sweep ? wait(i, marks.count) : undefined} />
+      ))}
     </span>
   )
 }
 
-/**
- * A count ruler: one mark for each record, at one fixed step from the floor. It counts; it does not measure the heap.
- * It stands in the margin of its parent, at the `side` of the zone it counts. The parent must have a position.
- */
-export function CountRuler({ count, side }: { count: number; side: 'left' | 'right' }) {
-  const box = useRef<HTMLDivElement>(null)
-  // The marks may take 80 % of the height of the zone.
-  const { height } = useSize(box, true)
-  const marks = countMarks(count, height * 0.8)
-  const fresh = useFresh(marks.map((m) => String(m.n)), height > 0)
-  return (
-    <div ref={box} className={`ruler-count ${side}`} aria-hidden>
-      {marks.map((m) => (
-        <i key={m.n} className={cls(m.size, fresh(String(m.n)) && 'fresh')} style={{ bottom: m.y }} />
-      ))}
-      {marks.map((m) => m.number && <b key={m.n} style={{ bottom: m.y }}>{number(m.n)}</b>)}
-    </div>
-  )
-}
-
-const percent = (at: number, seconds: number) => `${Math.min(100, Math.max(0, (at / seconds) * 100)).toFixed(2)}%`
-
-/**
- * The time of a song as a scale. All numbers are seconds.
- * `seconds`: the length of what plays. `at`: the place now, when it was read. `heard`: the parts that were heard, each from and to.
- * `start`: where Music starts; shown as an open mark while the place is not known.
- */
-export function TimeScale({ seconds, at, heard = [], start, className }: { seconds: number; at?: number | null; heard?: readonly (readonly [from: number, to: number])[]; start?: number | null; className?: string }) {
-  const box = useRef<HTMLDivElement>(null)
-  const { width } = useSize(box)
-  const marks = timeMarks(seconds, width)
-  const known = at != null && seconds > 0
-  return (
-    <div ref={box} className={cls('ruler-time', className)} role="img" aria-label={known ? `${clock(at)} of ${clock(seconds)}` : `Length ${clock(seconds)}`}>
-      {heard.map(([from, to], i) => (
-        <span key={i} className="heard" style={{ left: percent(from, seconds), width: percent(Math.max(0, to - from), seconds) }} />
-      ))}
-      {!known && start != null && seconds > 0 && <span className="start" style={{ left: percent(start, seconds) }} />}
-      {marks.map((m) => (
-        <i key={m.at} className={m.size} style={{ left: percent(m.at, seconds) }} />
-      ))}
-      {marks.map((m) => m.text && <em key={m.at} className={m.edge} style={{ left: percent(m.at, seconds) }}>{m.text}</em>)}
-      {known && <span className="at" style={{ left: percent(at, seconds) }} />}
-    </div>
-  )
-}
+/** The level bar of a group: 20 places, filled up to its share of `of`. `on`: the chosen group, in blue. The count stands beside it, so a screen reader skips the bar. */
+export const LevelBar = ({ value, of, on = false }: { value: number; of: number; on?: boolean }) => (
+  <span className={cls('level', on && 'on')} aria-hidden>
+    {levelPlaces(value, of).map((share, i) => {
+      const full = `${(share * 100).toFixed(1)}%`
+      // A group with songs always shows at least 1 px.
+      return <i key={i} style={{ '--v': !i && value > 0 ? `max(1px, ${full})` : full } as CSSProperties} />
+    })}
+  </span>
+)

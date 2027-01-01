@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { COLOUR_RULE } from './colour.ts'
 import type { Song } from './music.ts'
 import type { Report, ReportItem } from './batch.ts'
 import type { Decision, DecisionRow } from './deck.ts'
@@ -11,7 +12,7 @@ export type Clip = {
   artworkUrl: string | null
   catalogId: number | null
   link: string | null
-  /** The colour of the song, worked out from its cover. Null: not known, or the cover is grey. */
+  /** The main strong colour of the cover, as it is. The page makes the field from it. Null: not known, or the cover is grey. */
   colour: string | null
 }
 
@@ -80,6 +81,14 @@ export function openStore(path: string) {
       db.exec('ROLLBACK')
       throw err
     }
+  }
+
+  // Colours from an older rule are wrong now. They are only forgotten here: clips.ts finds them again when a song comes up.
+  if (db.prepare("SELECT value FROM settings WHERE key = 'colourRule'").get()?.value !== String(COLOUR_RULE)) {
+    transaction(() => {
+      db.exec('DELETE FROM colours')
+      db.prepare("INSERT OR REPLACE INTO settings VALUES ('colourRule', ?)").run(String(COLOUR_RULE))
+    })
   }
 
   return {

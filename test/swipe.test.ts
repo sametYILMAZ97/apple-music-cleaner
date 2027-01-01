@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Card, SessionView } from '../server/app.ts'
-import { advance, landed, likedLabel, markedLine, readout } from '../web/SwipeState.ts'
+import { columnRecord, recordSize, roomAt } from '../web/SwipeMeasure.ts'
+import { advance, canGo, landed, likedLabel, longFault, markedLine, otherArtist, readout } from '../web/SwipeState.ts'
 
 const song = (id: string) => ({ id, title: `Title ${id}`, artist: 'A', album: '', durationSec: 217, year: 0, genre: '', starred: true, cloudStatus: 'subscription' })
 const card = (id: string, related: string[] = []): Card => ({ ...song(id), group: 'check', likedOn: null, clip: null, related: related.map((r) => ({ ...song(r), durationSec: 242, clip: null })) })
@@ -44,7 +45,7 @@ test('the time shows only what is known about the sound', () => {
 })
 
 test('the small texts of the page', () => {
-  assert.deepEqual([markedLine(0, 0), markedLine(3, 3), markedLine(1234, 3)], ['Throw a record to the left to mark its song.', 'Marked, not deleted yet.', '1,234 marked in all. Not deleted yet.'])
+  assert.deepEqual([markedLine(0, 0), markedLine(3, 3), markedLine(1234, 3)], ['Throw a record to the left to mark its song.', 'Marked, not deleted yet.', 'Marked, not deleted yet.'])
   // Some of this round were deleted for real, or taken off the list.
   assert.deepEqual([markedLine(0, 16), markedLine(1, 17)], ['No songs are marked now.', '1 marked in all. Not deleted yet.'])
   const label = (group: string, likedOn: Card['likedOn']) => likedLabel({ group, likedOn })
@@ -52,4 +53,48 @@ test('the small texts of the page', () => {
     [label('new', null), label('other', null), label('check', ['spotify']), label('check', ['youtube']), label('trusted', ['spotify', 'youtube']), label('check', [])],
     ['New in your library', '', 'Liked on Spotify only', 'Liked on YouTube only', 'Liked on Spotify and YouTube', 'Not liked on Spotify or YouTube'],
   )
+})
+
+test('a long error of the sound goes into a notice, and a long title of another version can go', () => {
+  const now = { songId: 'b', source: null, note: '', full: false, failed: false, placed: false } as const
+  const fault = 'No sound: Music did not answer in time. Check if it shows a dialog.'
+  assert.equal(longFault({ failed: true, note: 'No sound: Music did not answer.' }), '')
+  assert.equal(longFault({ failed: false, note: fault }), '')
+  assert.equal(longFault({ failed: true, note: fault }), fault)
+  assert.deepEqual([readout({ ...now, songId: 'a', failed: true, note: fault }, card('a')).note, readout({ ...now, songId: 'a', failed: true, note: fault }, card('a')).from], ['No sound', ''])
+  // A pause that failed: the song is still in Music, so "No sound" would be false.
+  assert.equal(readout({ ...now, songId: 'a', source: 'music', failed: true, note: fault }, card('a')).note, 'Music did not answer')
+  assert.equal(readout({ ...now, note: 'Preview' }, card('a', ['b']), undefined, true).note, 'Other version · Preview')
+})
+
+test('only a note that the time repeats may go from the display', () => {
+  const go = (note: string, failed = false, placed = true) => canGo({ note, failed, placed })
+  assert.deepEqual([go('Playing in Music on this Mac'), go('Preview')], [true, true])
+  assert.deepEqual([go('Preview may be another version'), go('Music is closed.', true), go('Press Space or click the record to play', false, false)], [false, false, false])
+})
+
+test('another version says its artist only when it is another one', () => {
+  const by = (artist: string) => otherArtist({ artist: 'The Lantern Hours' }, { artist })
+  assert.deepEqual([by('Copper Lungs'), by('The Lantern Hours'), by('The Lantern Hours & Odd Museum')], ['Copper Lungs', '', ''])
+})
+
+test('the record has the size of the design, and the free room of a corner ends before the ring', () => {
+  // The stages of windows of 1280 x 760, 1440 x 820, 1512 x 900, 1890 x 1130 and 1024 x 760.
+  assert.deepEqual([[839, 602, 12], [949, 654, 12], [998, 734, 12.1], [1258, 964, 15], [666, 602, 12]].map(([w, h, tick]) => recordSize(w, h, tick)), [427, 517, 543, 685, 339])
+  // A wide and low stage: the numbers above and below the record stay on it.
+  const low = recordSize(1258, 602, 15)
+  assert.ok(low / 2 + 46 * 1.25 + 8 < 301)
+  const stage = { width: 839, height: 602, inset: 20, clear: 300 }
+  // At the edge there is more room than in the middle of the height, and never more than half of the stage.
+  assert.ok(roomAt(stage, 0) > roomAt(stage, 100) && roomAt(stage, 100) > roomAt(stage, 301))
+  assert.equal(roomAt(stage, 301), 839 / 2 - 20 - 300)
+  assert.equal(roomAt({ ...stage, clear: 200 }, 50), 839 / 2 - 20)
+})
+
+test('one column: the ring fits beside the record, and gives way before the record gets too small', () => {
+  assert.deepEqual(columnRecord(357, 500, 217), { size: 221, most: 221, ring: true })
+  // Longer times need more room.
+  assert.equal(columnRecord(357, 500, 4320).size, 179)
+  assert.deepEqual(columnRecord(357, 200, 217), { size: 192, most: 221, ring: false })
+  assert.equal(columnRecord(357, 0, 217).size, 0)
 })

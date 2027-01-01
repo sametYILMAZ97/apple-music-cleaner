@@ -423,6 +423,18 @@ test('previews: Turkey first, then the US, cached for good, failures are not cac
   assert.equal(asked.length, 5)
 })
 
+test('the list asks for missing links before missing colours', async (t) => {
+  const { call, store } = await start(t)
+  store.saveClip('S0', cover(0))
+  await call('session', { size: 2 })
+  await call('decide', { songId: 'S0', decision: 'remove' })
+  await call('decide', { songId: 'S1', decision: 'remove' })
+  let wanted: Song[] = []
+  t.mock.method(noClips, 'want', (list: Song[]) => { wanted = list })
+  await call('review')
+  assert.equal(wanted[0].id, 'S1')
+})
+
 const cover = (n: number) => ({ status: 'match' as const, previewUrl: null, artworkUrl: `cover-${n}`, catalogId: n, link: null })
 
 test('the round as the pages draw it: the marks of the ruler, the heap, the kept records and the next song', async (t) => {

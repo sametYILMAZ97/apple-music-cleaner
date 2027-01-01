@@ -47,7 +47,17 @@ npm test
 npm run typecheck
 ```
 
-The pages use React, [Tailwind CSS](https://tailwindcss.com) and [Motion](https://motion.dev). The broken records fall with [Matter.js](https://brm.io/matter-js/), see `web/physics.ts`. Words and big numbers use the font [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License), which comes from npm. Measured numbers, like times and counts in a table, use DIN Alternate, which every Mac has. On other devices they use Bricolage Grotesque too. Colours and shared styles are in `web/style.css`. All buttons, switches and fields are one control, see `web/Control.tsx`. The page with its zones, the band at the top, notices and dialogs are in `web/Band.tsx`.
+The pages use React, [Tailwind CSS](https://tailwindcss.com) and [Motion](https://motion.dev). The broken records fall with [Matter.js](https://brm.io/matter-js/), see `web/physics.ts`. Titles, big numbers and controls use the font [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License), which comes from npm. Small explaining text uses Iowan Old Style and measured numbers use the typewriter font of the system. Every Mac has both, other devices use a similar font.
+
+| File in `web/` | What is in it |
+| --- | --- |
+| `style.css` | Colours, sizes and everything that more than one page uses |
+| `Home.css`, `Swipe.css`, `Review.css`, `Run.css` | The styles of one page each |
+| `Control.tsx` | The one control: buttons, switches, choices, fields and menus |
+| `Panel.tsx` | The page with its panels, the top panel, notices, dialogs, the grey boxes and the dark display |
+| `Ring.tsx`, `Rulers.tsx`, `Scale.tsx` | The time around the record, the rulers and the scale of a box |
+| `colour.ts` | The strong colour behind a song, made from its cover |
+| `physics.ts`, `paint.ts`, `Heap.tsx` | How a record breaks, falls and is drawn |
 
 ## License
 

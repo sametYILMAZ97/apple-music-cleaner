@@ -2,7 +2,7 @@ import { animate, motion, useMotionValue, useMotionValueEvent, useTransform, typ
 import { useLayoutEffect, useRef, type PointerEvent, type Ref } from 'react'
 import type { Card } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
-import type { Seen } from './KeptZone.tsx'
+import type { Seen } from './KeptBox.tsx'
 import { RETURN } from './physics.ts'
 import * as sound from './sound.ts'
 import { calm, cls, spring } from './ui.tsx'
@@ -53,7 +53,10 @@ function direction(x: number, y: number): Decision | null {
   return y <= -COMMIT ? 'later' : null
 }
 
-/** The big record. It fills its parent. A drag throws it, a click plays or pauses. Nothing is printed on it: its text stands beside it. */
+/**
+ * The big record. It fills its parent. A drag throws it, a click plays or pauses. Nothing is printed on it: its text stands beside it.
+ * Its shadow is an element of its own, because the ring of the time lies above the shadow and below the record. They move together.
+ */
 export function SwipeRecord({ card, role, enterFrom, seen, waits, leave, turn = 0, record, pull, onLean, onDecide, onGone }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const x = useMotionValue(0)
@@ -158,26 +161,34 @@ export function SwipeRecord({ card, role, enterFrom, seen, waits, leave, turn = 
     if (!decision || !onDecide?.(decision, p)) settle(p)
   }
 
+  /** After Undo it shows up when its pieces are back. */
+  const shows = { initial: waits ? { opacity: 0 } : false, animate: { opacity: 1 }, transition: { delay: waits ? RETURN / 60 : 0, duration: 0 } } as const
   return (
-    <motion.div
-      ref={box}
-      data-role={role}
-      style={{ x, y, rotate, scale, opacity }}
-      // Round, so a click next to it is not a click on it.
-      className={cls('absolute inset-0 rounded-full will-change-transform', role === 'top' ? 'cursor-grab touch-none active:cursor-grabbing' : 'pointer-events-none', role === 'leaving' && 'z-2')}
-      // The controls do the same for a screen reader and for the keyboard.
-      aria-hidden
-      onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={up}
-    >
-      {/* A plain element: motion ignores a ref that comes later, when the waiting record moves up. */}
-      <div ref={record} className="absolute inset-0" />
-      <motion.div className="absolute inset-0" initial={waits ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ delay: waits ? RETURN / 60 : 0, duration: 0 }}>
-        <motion.span className="absolute inset-0 rounded-full shadow-record" style={{ opacity: shade }} />
-        <Vinyl id={card.id} art={card.clip?.artworkUrl} colour={card.clip?.colour} turn={turn} />
+    <>
+      <motion.div style={{ x, y, scale, opacity }} className="pointer-events-none absolute inset-0 will-change-transform" aria-hidden>
+        <motion.div className="absolute inset-0" {...shows}>
+          <motion.span className="absolute inset-0 rounded-full shadow-record" style={{ opacity: shade }} />
+        </motion.div>
       </motion.div>
-    </motion.div>
+      <motion.div
+        ref={box}
+        data-role={role}
+        style={{ x, y, rotate, scale, opacity }}
+        // Round, so a click next to it is not a click on it.
+        className={cls('absolute inset-0 rounded-full will-change-transform', role === 'leaving' ? 'z-3' : 'z-2', role === 'top' ? 'cursor-grab touch-none active:cursor-grabbing' : 'pointer-events-none')}
+        // The controls do the same for a screen reader and for the keyboard.
+        aria-hidden
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+      >
+        {/* A plain element: motion ignores a ref that comes later, when the waiting record moves up. */}
+        <div ref={record} className="absolute inset-0" />
+        <motion.div className="absolute inset-0" {...shows}>
+          <Vinyl id={card.id} art={card.clip?.artworkUrl} colour={card.clip?.colour} turn={turn} />
+        </motion.div>
+      </motion.div>
+    </>
   )
 }

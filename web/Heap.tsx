@@ -2,7 +2,8 @@ import { motionValue, type MotionValue } from 'motion/react'
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { Disc } from '../server/app.ts'
-import { Heap as Physics, type Drop, type Piece, type Place } from './physics.ts'
+import { boxZoom, type Level } from './boxes.ts'
+import { Heap as Physics, type Drop, type Form, type Piece, type Place } from './physics.ts'
 import { paintPiece, painter, type Art } from './paint.ts'
 import { calm, cls } from './ui.tsx'
 import { Vinyl } from './Vinyl.tsx'
@@ -10,7 +11,7 @@ import { Vinyl } from './Vinyl.tsx'
 /** All places are in the window. */
 export type Thrown = Drop & Place & Omit<Art, 'id'>
 export type HeapRef = {
-  /** Throws a whole record. It flies from its place into the zone and breaks where it hits. False when the zone is closed: then the record must leave in another way. */
+  /** Throws a whole record. It flies from its place into the zone, gets smaller on its way and breaks where it hits. False when the zone is closed: then the record must leave in another way. */
   drop: (record: Thrown) => boolean
   /**
    * The pieces fly back to `to` and become one record again, after RETURN / 60 seconds. False when the record is not here.
@@ -24,6 +25,10 @@ type Flight = { key: number; drop: Drop; art: Art; size: number; turn: MotionVal
 let nextKey = 0
 /** More records than this are never in the air for a list. The next ones lie there at once. */
 const CROWD = 8
+/** A heap with more records than this is built after the page is there. */
+const LATER = 60
+/** While pieces move, the height of the heap is told every so many frames. */
+const TELL = 8
 
 type Props = {
   ref?: Ref<HeapRef>
@@ -33,25 +38,47 @@ type Props = {
   from?: RefObject<HTMLElement | null>
   /** A record hit the heap and broke. This is the moment to change a count. */
   onLand?: (id: string) => void
+  /** `box`: a grey measuring box. `band`: low, at the right end of the red band. `field`: along the foot of the red field. It never changes. */
+  form?: Form
+  /** Only for a `field`: the heap is not higher than this, in pixels. Without it, 45 % of the field. */
+  high?: number
+  /** Only for a `band`: how wide a heap of 100 songs would be. */
+  full?: number
+  /** How many records lie broken here, how high they lie, and what is below the floor. Called after every change, and while the pieces come to rest. */
+  onLevel?: (level: Level) => void
   className?: string
 }
 
-/** The heap of broken records. It fills its parent, which needs a position, from wall to wall. */
-export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' }: Props) {
+/** The heap of broken records. It fills its parent, which needs a position. The floor is the lower edge. */
+export function Heap({ ref, songs, from, onLand, form = 'box', high, full, onLevel, className = 'absolute inset-0' }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const over = useRef<HTMLCanvasElement>(null)
-  const handle = useRef<HeapRef & { show: (songs: Disc[]) => void }>(null)
+  const handle = useRef<HeapRef & { show: (songs: Disc[]) => void; fit: () => void }>(null)
   const [flights, setFlights] = useState<Flight[]>([])
   const seat = useRef<(f: Flight) => void>(() => {})
   const land = useRef(onLand)
   land.current = onLand
+  const tell = useRef(onLevel)
+  tell.current = onLevel
+  const room = useRef({ high, full })
+  room.current = { high, full }
 
   useLayoutEffect(() => {
     const node = canvas.current!
     const arts = new Map<string, Art>()
-    const heap = new Physics({ onBreak: (id) => land.current?.(id) })
+    const heap = new Physics({
+      form,
+      onBreak(id) {
+        land.current?.(id)
+        quiet = 0
+      },
+    })
     let air: Flight[] = []
     let frame = 0
+    let timer = 0
+    /** Frames until the height is told again. */
+    let quiet = 0
+    let told: Level = { count: -1, top: 0, sunk: 0 }
     let before = 0
     let late = 0
     let box = node.getBoundingClientRect()
@@ -88,10 +115,22 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
       top.width = innerWidth * sharp
       top.height = innerHeight * sharp
       const c = top.getContext('2d')!
+      // The pieces of a record that sank come up through the floor. Nothing shows below it.
+      c.rect(0, 0, top.width, box.bottom * sharp)
+      c.clip()
       for (const p of pieces) {
         c.setTransform(sharp, 0, 0, sharp, (box.left + p.x) * sharp, (box.bottom + p.y) * sharp)
         paintPiece(c, p, paint.whole(p.drop.id))
       }
+    }
+
+    function level() {
+      quiet = TELL
+      if (!heap.piles || !tell.current) return
+      const now = heap.level
+      if (now.count === told.count && now.sunk === told.sunk && Math.abs(now.top - told.top) < 0.5) return
+      told = now
+      tell.current(now)
     }
 
     function draw(now = false) {
@@ -106,6 +145,7 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
       box = node.getBoundingClientRect()
       for (; late >= 1000 / 60; late -= 1000 / 60) heap.step()
       draw(true)
+      if (--quiet < 0 || heap.resting) level()
       frame = heap.resting ? 0 : requestAnimationFrame(loop)
     }
     function wake() {
@@ -114,9 +154,11 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
       box = node.getBoundingClientRect()
       if (calm()) {
         heap.settle()
-        return draw()
+        draw()
+        return level()
       }
       draw()
+      level()
       // It runs already. Drawn all the same: a canvas with a new size is empty until then.
       if (frame) return
       late = 0
@@ -125,6 +167,7 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
     }
 
     let ratio = 0
+    let sized = ''
     function fit() {
       ratio = devicePixelRatio
       box = node.getBoundingClientRect()
@@ -133,7 +176,12 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
       if (node.width !== width || node.height !== height) {
         node.width = width
         node.height = height
-        heap.resize(box.width, box.height)
+      }
+      // The layout size, and not the one of `box`: a page that opens may be drawn smaller for a moment.
+      const now = [node.clientWidth, node.clientHeight, form === 'box' && boxZoom(innerWidth), room.current.high, room.current.full].join()
+      if (now !== sized) {
+        sized = now
+        heap.resize(node.clientWidth, node.clientHeight, { zoom: boxZoom(innerWidth), ...room.current })
       }
       wake()
     }
@@ -158,7 +206,9 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
 
     const inside = <T extends { x: number; y: number }>(at: T): T => ({ ...at, x: at.x - box.left, y: at.y - box.bottom })
     let shown: Set<string> | null = null
-    const self: HeapRef & { show: (songs: Disc[]) => void } = {
+    let waited = false
+    const self: HeapRef & { show: (songs: Disc[]) => void; fit: () => void } = {
+      fit,
       drop({ art, colour, ...drop }) {
         box = node.getBoundingClientRect()
         arts.set(drop.id, { id: drop.id, art, colour })
@@ -178,6 +228,13 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
         return here
       },
       show(list) {
+        clearTimeout(timer)
+        if (!shown && !waited && list.length > LATER) {
+          // The page first, then the heap.
+          waited = true
+          timer = window.setTimeout(() => self.show(list), 30)
+          return
+        }
         const ids = new Set(list.map((s) => s.id))
         for (const { id, artworkUrl, colour } of list) {
           const known = arts.get(id)
@@ -214,6 +271,7 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
     handle.current = self
     return () => {
       cancelAnimationFrame(frame)
+      clearTimeout(timer)
       watch.disconnect()
       screen?.removeEventListener('change', moved)
       removeEventListener('pointermove', touch)
@@ -227,12 +285,14 @@ export function Heap({ ref, songs, from, onLand, className = 'absolute inset-0' 
     if (songs) handle.current!.show(songs)
   }, [key])
 
+  useLayoutEffect(() => handle.current!.fit(), [high, full])
+
   useImperativeHandle(ref, () => ({ drop: (r) => handle.current!.drop(r), recall: (...r) => handle.current!.recall(...r) }), [])
 
   return (
     <>
       <canvas ref={canvas} className={cls('pointer-events-none size-full', className)} aria-hidden />
-      {/* Over the whole page, because a record flies from one zone to another and a zone cuts what leaves it. */}
+      {/* Over the whole page, because a record flies from one panel to another and a panel cuts what leaves it. */}
       {createPortal(
         <div className="pointer-events-none fixed inset-0 z-5 overflow-hidden" aria-hidden>
           <canvas ref={over} width={0} height={0} className="absolute inset-0 size-full" />

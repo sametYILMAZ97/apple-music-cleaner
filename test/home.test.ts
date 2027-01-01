@@ -1,34 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { squares, time } from '../web/HomeSquares.ts'
-import { songs } from '../web/measure.ts'
+import { checked, time } from '../web/HomeMeasure.ts'
+import { libraryMarks, songs } from '../web/measure.ts'
 
-const sum = (parts: number[]) => parts.reduce((a, b) => a + b, 0)
-
-test('the library map has one square for each song and the biggest squares that fit', () => {
-  const counts = [286, 25, 1105, 334]
-  const small = squares(counts, 411, 79)
-  assert.deepEqual([small.per, small.pitch, small.parts], [1, 4, counts])
-  const big = squares(counts, 588, 148)
-  assert.deepEqual([big.per, big.pitch], [1, 7])
-  assert.ok(big.rows * big.pitch <= 148)
+test('checked is what was kept, marked or heard before, and nothing else', () => {
+  assert.equal(checked({ kept: 286, marked: 23, left: { new: 212, trusted: 311, reviewed: 25, duplicate: 4 } }), 334)
+  // A group with no songs has no key.
+  assert.equal(checked({ kept: 0, marked: 0, left: {} }), 0)
 })
 
-test('a big library gets one square for more songs, and no group disappears', () => {
-  const map = squares([1, 3, 12_345, 400], 411, 79)
-  assert.ok(map.per > 1)
-  assert.ok(map.parts.every((n) => n >= 1))
-  assert.ok(map.rows * map.pitch <= 79)
-  assert.ok(map.cols * map.rows >= sum(map.parts))
-  assert.ok(Math.abs(sum(map.parts) * map.per - 12_749) <= map.per * 4)
-})
-
-test('the map of an empty or a tiny library', () => {
-  assert.equal(squares([0, 0, 0, 0], 411, 79).rows, 0)
-  const one = squares([0, 0, 1, 0], 411, 79)
-  assert.deepEqual([one.per, one.pitch, one.rows, one.parts], [1, 8, 1, [0, 0, 1, 0]])
-  // Not laid out yet.
-  assert.ok(squares([5, 0, 0, 0], 0, 0).cols >= 1)
+test('one checked song in a large library shows one black mark, and a full library only black ones', () => {
+  assert.equal(libraryMarks(checked({ kept: 1, marked: 0, left: { new: 12_344 } }), 12_345, 300).done, 1)
+  const all = libraryMarks(checked({ kept: 3, marked: 1, left: {} }), 4, 300)
+  assert.deepEqual([all.count, all.done], [4, 4])
 })
 
 test('the time that is left is a round estimate', () => {

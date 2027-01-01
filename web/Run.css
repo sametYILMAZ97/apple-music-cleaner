@@ -1,0 +1,116 @@
+@layer theme, base, components, utilities;
+
+/* The page of a deletion or a test. All its classes start with ru-. */
+@layer components {
+  /* ---- The left panel: the words, and the heap along its foot ---- */
+
+  .ru-field { display: flex; flex-direction: column; padding: var(--pad) var(--pad) 0; }
+  /* Only when a very low window has no room for the words. */
+  .panel.red.ru-field { overflow: hidden auto; scrollbar-width: none; }
+  .ru-field.test { gap: var(--pad); padding-bottom: var(--pad); }
+  /* The words share the height above the heap. Run.tsx sets the height, and --k: how much smaller they are when there is little room. */
+  .ru-words { --k: 1; position: relative; display: flex; flex-direction: column; justify-content: space-between; }
+  .ru-words > * { flex: none; }
+  .ru-field.test .ru-words { gap: clamp(12px, 2.2vh, 26px); }
+  .ru-field.test .ru-so { padding-block: 0.04em; }
+  .ru-words.soft { transition: height 400ms cubic-bezier(0.3, 0.7, 0.2, 1); }
+  .ru-words hr { height: 2px; border: 0; background: var(--ink); }
+
+  /* The lines that are fitted to the panel. Room above and below is padding, so it counts when the page measures them. */
+  .ru-title { width: fit-content; margin-left: -0.02em; padding: 0.04em 0 0.2em; }
+  .ru-went { display: flex; align-items: center; gap: 0.2em; width: fit-content; margin-left: -0.01em; padding: calc(0.14em + 1.2vh) 0 calc(0.12em + 1.4vh); letter-spacing: -0.03em; }
+  .ru-went .old { color: #7a0f1c; }
+  .ru-went svg { flex: none; width: 0.66em; height: 0.5em; translate: 0 0.03em; }
+  .ru-so { display: flex; align-items: baseline; gap: 0.12em; width: fit-content; margin-left: -0.012em; padding: 0.13em 0 0.2em; }
+  .ru-so .num { font-size: 1em; }
+  .ru-so > :last-child { font-size: 0.4em; letter-spacing: -0.04em; }
+  .ru-cap { font: 700 clamp(20px, 1.6vw, 26px)/1 var(--font-display); letter-spacing: -0.025em; }
+
+  /* Below the numbers: what it means, and the controls at the right edge. */
+  /* When there is no room beside the text, the controls stand below it. */
+  .ru-tell { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
+  .ru-tell > :first-child { flex: 1 1 250px; min-width: 0; }
+  .ru-tell .say { max-width: 27em; font-size: clamp(16px, 1vw, 19px); text-wrap: pretty; }
+  .ru-tell .strong { margin-bottom: 4px; font: 700 clamp(17px, 1.5vw, 29px)/1.2 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
+  .panel.red .ru-tell .strong { color: #fff; }
+  .ru-tell .strong.less { font-size: clamp(17px, 1.3vw, 22px); }
+  /* Two controls have one width. */
+  .ru-acts { display: grid; flex: none; margin-left: auto; grid-auto-columns: minmax(var(--w), 1fr); grid-auto-flow: column; gap: 8px; }
+
+  /* One mark for each song. Black is deleted, white is skipped, the tall one goes now, the short ones wait. Red and blue cannot be read on red. */
+  .ru-each { display: flex; align-items: flex-end; height: 46px; padding-bottom: 14px; }
+  .ru-each i { flex: 1 1 0; min-width: 0; height: 20px; background: linear-gradient(currentColor, currentColor) left bottom / 3px 100% no-repeat; transition: height 200ms ease-out; }
+  .ru-each .skipped { color: #fff; }
+  .ru-each .now { height: 32px; }
+  .ru-each .left { height: 8px; }
+
+  /* The song that goes now. */
+  .ru-now { display: flex; align-items: center; gap: 14px clamp(16px, 1.5vw, 28px); padding: clamp(12px, 2.1vh, 26px) 0; }
+  .ru-now > .rec { flex: none; width: calc(clamp(84px, 24vh, 300px) * var(--k)); aspect-ratio: 1; }
+  .ru-now > .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .ru-now h2 { margin: 5px 0 6px; font: 800 clamp(24px, 2.1vw, 38px)/1 var(--font-display); letter-spacing: -0.035em; text-wrap: balance; }
+  .ru-now .long { font-size: clamp(20px, 1.5vw, 28px); line-height: 1.05; }
+  .ru-now .who { color: #fff; font: 700 clamp(16px, 1.2vw, 21px)/1.15 var(--font-display); letter-spacing: -0.015em; }
+  .ru-now > .ctl { min-width: var(--w); }
+  .ru-care { margin-top: 8px; font-size: clamp(16px, 1vw, 19px); text-wrap: pretty; }
+  .ru-left { display: flex; gap: 20px; margin-bottom: 14px; color: #fff; font: 700 16px/1.2 var(--font-display); }
+  .ru-left span { display: flex; align-items: flex-end; gap: 8px; }
+  .ru-left i { width: 3px; height: 16px; background: #fff; }
+  .ru-left .short { height: 7px; margin-bottom: 1px; background: var(--ink); }
+
+  /* ---- The right panel: the songs and the backup. The lines go from wall to wall. ---- */
+
+  .ru-index { display: flex; flex-direction: column; overflow: hidden; }
+  .ru-view { position: relative; flex: 1; min-height: 0; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; }
+  .ru-view:focus-visible { outline-offset: -2px; }
+  .ru-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; padding: 18px var(--pad) 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  section + section > .ru-head { padding-top: 22px; }
+  .ru-head .head { flex: none; font-size: clamp(22px, 1.7vw, 28px); }
+  .ru-head .head b { margin-left: 0.28em; }
+  .ru-head .say { margin-left: auto; text-align: right; }
+  .ru-rows > * { grid-template-columns: max(24px, calc(var(--digits, 1) * 8.5px)) 40px minmax(0, 1fr) auto; column-gap: clamp(10px, 1vw, 16px); min-height: var(--row, calc(var(--h) + 14px)); padding: 5px var(--pad); scroll-margin-top: var(--head, 0); scroll-snap-align: start; }
+  .ru-rows > :has(.state) { padding-block: 9px; }
+  .ru-rows .mono { color: var(--grey); text-align: right; }
+  .ru-rows .art { width: 40px; height: 40px; }
+  .ru-rows .say { color: var(--grey); line-height: 1.25; overflow-wrap: anywhere; }
+  .ru-rows .state { margin-top: 3px; overflow-wrap: anywhere; }
+  .ru-rows .mark { font: 600 14px/1 var(--font-display); color: var(--grey); }
+  .ru-rows .mark.skipped { color: var(--warn); }
+  .ru-rows .plays .mark { color: var(--ink); font-weight: 700; }
+  /* It waits. */
+  .ru-rows .left b { color: var(--grey); }
+  .ru-rows .left .art { filter: grayscale(1); opacity: 0.6; }
+  .ru-foot { padding: 0 var(--pad); border-top: 0; }
+  .ru-foot[hidden] { display: none; }
+  .ru-backup { flex: none; padding: 16px var(--pad) var(--pad); border-top: 1px solid var(--line); }
+  .ru-backup .say { margin: 5px 0 0; }
+  .ru-backup .thin { margin-top: 10px; }
+  /* A long path breaks after a slash. Only a name that is wider than the box breaks inside. */
+  .ru-path { min-width: 0; user-select: all; }
+  .ru-path > span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+
+  /* ---- Under 1,024 px: one column, and the page scrolls ---- */
+
+  @media (max-width: 1023px) {
+    .ru-field { min-height: 200px; }
+    /* The room of the heap. HEAP in RunWords.tsx is its height. */
+    .panel.red.ru-field { overflow: hidden; padding-bottom: 184px; }
+    .ru-words { gap: 16px; }
+    .ru-view { overflow: visible; scroll-snap-type: none; }
+    .ru-head { position: static; }
+    .ru-field.test > .well { height: 260px; }
+  }
+  @media (max-width: 639px) {
+    .ru-tell { flex-flow: column; align-items: stretch; }
+    .ru-tell > :first-child { flex: none; }
+    .ru-acts { grid-auto-flow: row; margin: 0; }
+    .ru-now { flex-wrap: wrap; }
+    .ru-now > .rec { width: clamp(84px, 28vw, 140px); }
+    .ru-now > .ctl { width: 100%; }
+    .ru-head { flex-wrap: wrap; }
+    .ru-head .say { margin-left: 0; text-align: left; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ru-words.soft, .ru-each i { transition: none; }
+  }
+}

@@ -9,53 +9,40 @@ import { share } from './measure.ts'
 export const countNow = (run: { status: string; countBefore: number | null; countAfter: number | null }, deleted: number) =>
   run.status === 'stopped' && run.countBefore !== null && run.countAfter !== null && run.countBefore - run.countAfter !== deleted ? null : run.countAfter
 
-const STEPS = [1, 5, 10, 50, 100, 500, 1000, 5000, 10_000, 50_000]
-/** The least room between two numbers of the scale. */
-const ROOM = 48
-/** A number closer than this to one of the two counts gives way to it. */
-const NEAR = 96
+/** So long a record falls, breaks and comes to rest, in ms. */
+const FALL = 1800
+/** How long the words of a deletion stay after its end, in ms. Else its last record breaks over the words of the result. `fell`: when the last song went, 0 when that was before the page opened. */
+export const staysFor = (fell: number, now: number) => Math.max(0, fell + FALL - now)
 
-type LibraryMark = { at: number; x: number; kind: 'lost' | 'number' | 'small' }
+/** The heap stays this far below the words: the room for it, and then the place of the words above its real top. */
+const AIR = 30
+const GAP = 34
+/** With less room than this for the heap, the words get smaller. */
+const LEAST = 84
 
 /**
- * The scale from the count before to the count now, `width` px wide. It counts down from left to right, like the deletion.
- * It has one tall mark for each song the library lost. When they are too close they join to a band.
- * Null when the library lost nothing.
+ * The red field is `height` px high inside, and its words need `words` px.
+ * `high`: the heap may get this high, and never more than 45 % of the field. `tight`: the words are too large.
+ * `tall(top)`: the height of the words over a heap of `top` px. They never get less than they need.
  */
-export function libraryScale(before: number, after: number, width: number) {
-  const lost = before - after
-  if (lost <= 0 || width <= 0) return null
-  const range = (step: number) => {
-    // 30 % more at each end, so the two counts do not stand at the edge. A library has no count below 0.
-    const more = Math.max(step, Math.ceil(lost * 0.3))
-    const from = Math.ceil((before + more) / step) * step
-    const to = Math.max(0, Math.floor((after - more) / step) * step)
-    return { step, from, to, px: width / (from - to) }
-  }
-  const fits = STEPS.filter((s) => s >= lost / 6).map(range)
-  const { step, from, to, px } = fits.find((r) => r.step * r.px >= ROOM) ?? fits[fits.length - 1] ?? range(STEPS[STEPS.length - 1])
-  const x = (count: number) => (from - count) * px
-
-  const marks: LibraryMark[] = []
-  const numbers: { at: number; x: number }[] = []
-  // Small marks need 4 px each. In a big scale only every fifth is drawn, then only the numbers.
-  const every = [1, 5, 50].find((n) => n * px >= 4 && step % n === 0) ?? step
-  for (let at = from; at >= to; at -= every) {
-    if (at > before || at <= after) marks.push({ at, x: x(at), kind: at % step === 0 ? 'number' : 'small' })
-    if (at % step === 0 && Math.min(Math.abs(at - before), Math.abs(at - after)) * px > NEAR && x(at) > 24 && width - x(at) > 24) numbers.push({ at, x: x(at) })
-  }
-  const band = px < 2
-  if (!band) for (let at = before; at > after; at--) marks.push({ at, x: x(at), kind: 'lost' })
+export function fieldRoom(height: number, words: number) {
+  const free = height - words - AIR
   return {
-    marks,
-    numbers,
-    /** Instead of the tall marks: where the band starts, and how wide it is. */
-    band: band ? { x: x(before), width: lost * px } : null,
-    /** The width of a tall mark. */
-    thick: Math.max(1, Math.min(3, px - 1)),
-    before: x(before),
-    after: x(after),
+    high: Math.max(0, Math.floor(Math.min(height * 0.45, free))),
+    tight: free < LEAST,
+    tall: (top: number) => Math.max(words, Math.floor(height - top - GAP)),
   }
+}
+
+/**
+ * The height of the rows in view, so they share the `left` px below them. `high`: how high they are now.
+ * The low ones grow first, a row with much text is high enough. None grows by more than `most`.
+ */
+export function shared(high: readonly number[], left: number, most: number) {
+  const low = Math.min(...high)
+  let row = low
+  while (row < low + most && high.reduce((sum, h) => sum + Math.max(0, row + 1 - h), 0) <= left) row++
+  return row
 }
 
 export type SongState = 'deleted' | 'skipped' | 'now' | 'left'

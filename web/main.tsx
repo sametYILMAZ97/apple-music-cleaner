@@ -3,10 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { MotionConfig, motion } from 'motion/react'
 import type { SessionView } from '../server/app.ts'
 import { api, message } from './api.ts'
-import { Band, Page, Strips, Zone } from './Band.tsx'
 import { Control } from './Control.tsx'
 import { Deck } from './Deck.tsx'
 import { Home } from './Home.tsx'
+import { Panel, Shell, Top } from './Panel.tsx'
 import { Review } from './Review.tsx'
 import { Run } from './Run.tsx'
 import { unlock } from './sound.ts'
@@ -18,35 +18,32 @@ class Crash extends Component<{ children: ReactNode }> {
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <Page kind="plain">
-        <Band />
-        <Strips />
-        <Zone as="main" role="alert" className="grid content-center justify-items-start gap-4 overflow-y-auto p-(--pad)">
-          <h1 className="poster text-[clamp(40px,7vw,110px)] text-balance">This page has a problem</h1>
-          <p className="max-w-[46ch] font-display text-[clamp(19px,1.7vw,26px)] leading-tight font-bold">Your decisions are saved. If a deletion is running, it continues.</p>
-          <p className="small quiet max-w-[80ch] wrap-anywhere">{message(this.state.error)}</p>
-          <Control tone="ink" end="right" className="mt-2 w-75 max-w-full" onClick={() => location.reload()}>
+      <Shell kind="plain">
+        <Panel as="main" area="main" role="alert" className="grid max-h-full w-[min(460px,100%)] gap-3.5 place-self-center overflow-y-auto p-6">
+          <h1 className="head">This page has a problem</h1>
+          <p>Your decisions are saved. If a deletion is running, it continues.</p>
+          <p className="say quiet wrap-anywhere">{message(this.state.error)}</p>
+          <Control tone="blue" onClick={() => location.reload()}>
             Load the page again
           </Control>
-        </Zone>
-      </Page>
+        </Panel>
+      </Shell>
     )
   }
 }
 
-/** The swipe page before its round is there: the zones in their colours, still empty. */
+/** The swipe page before its round is there: its panels, still empty. */
 const Opening = ({ onExit }: { onExit: () => void }) => (
-  <Page kind="swipe" colour={null}>
-    <Band esc onBack={onExit} />
-    <Strips />
-    <Zone as="aside" tone="red" className="side" />
-    <Zone as="main" tone="tint" className="p-(--pad)">
-      <p className="small quiet" role="status">
+  <Shell kind="swipe" top={<Top esc onBack={onExit} />}>
+    <Panel as="aside" area="out" />
+    <Panel as="main" area="stage" colour={null} className="p-(--pad)">
+      <p className="text-[13px]" role="status">
         Loading…
       </p>
-    </Zone>
-    <Zone as="aside" tone="blue" className="side" />
-  </Page>
+    </Panel>
+    <Panel as="footer" area="bar" className="h-[calc(var(--h)+18px)]" />
+    <Panel as="aside" area="in" />
+  </Shell>
 )
 
 type Screen = 'home' | 'swipe' | 'review' | 'report'

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { deflateSync } from 'node:zlib'
 import { createClips } from '../server/clips.ts'
@@ -30,28 +34,83 @@ function png(width: number, kind: number, lines: number[][], palette?: number[],
   ])
 }
 
-test('the colour of a cover is its main strong colour, light and never red or blue', () => {
-  // The strongest group wins, not the biggest grey area.
-  const yellow = colour(fill(150, [20, 20, 20]), fill(80, [245, 184, 31]), fill(20, [60, 160, 100]))!
-  assert.match(yellow, /^#[0-9a-f]{6}$/)
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(yellow.slice(i, i + 2), 16))
-  assert.ok(r > g && g > b, yellow)
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
 
-  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
-  // Red turns to pink or orange, blue to violet or light blue: these two mean "removed" and "kept".
-  for (const taken of [[236, 69, 38], [35, 64, 224]] as Rgb[]) {
-    const found = colour(fill(256, taken))!
-    assert.ok(Math.min(...rgb(found)) > 90, `${found} is light`)
-    assert.ok(Math.hypot(...rgb(found).map((c, i) => c - taken[i])) > 100, `${found} is far from ${taken}`)
+test('the colour of a cover is its main strong colour, as it is', () => {
+  // Nothing is made lighter or turned away: also not pale, dark, red or blue.
+  for (const [hex, name] of [['#f5b81f', 'yellow'], ['#ec4526', 'red'], ['#2340e0', 'blue'], ['#0a3219', 'dark green'], ['#f3d3d9', 'pale pink'], ['#00ff00', 'green']]) {
+    assert.equal(colour(fill(256, rgb(hex) as Rgb)), hex, name)
   }
-  // A dark cover gives a light colour too.
-  assert.ok(Math.max(...rgb(colour(fill(256, [10, 50, 25]))!)) > 180)
+  // The strongest group wins, not the biggest grey area and not a smaller strong one.
+  assert.equal(colour(fill(150, [20, 20, 20]), fill(80, [245, 184, 31]), fill(20, [60, 160, 100])), '#f5b81f')
+  // Red lies on both sides of hue 0 in its group, and is one colour.
+  const [r, g, b] = rgb(colour(fill(128, [230, 30, 60]), fill(128, [230, 30, 110]))!)
+  assert.ok(r > 200 && g < 60 && b > 60 && b < 110, `${[r, g, b]}`)
+  // A dull shade around a strong colour does not make it muddy.
+  assert.ok(rgb(colour(fill(128, [236, 69, 38]), fill(128, [70, 45, 40]))!)[0] > 190)
+})
 
-  // No colour: grey, black, nothing, or a few strong pixels only.
+test('a cover with no colour gives none', () => {
   assert.equal(colour(fill(256, [128, 128, 128])), null)
   assert.equal(colour(fill(256, [0, 0, 0])), null)
+  // Black with a little noise in it is still black.
+  assert.equal(colour(fill(200, [12, 3, 6]), fill(56, [240, 240, 238])), null)
   assert.equal(colour([]), null)
   assert.equal(colour(fill(250, [128, 128, 128]), fill(6, [245, 184, 31])), null)
+})
+
+test('colours from an older rule are forgotten once, and nothing else', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'colours-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const path = join(dir, 'app.db')
+  const clip = { status: 'match' as const, previewUrl: 'p', artworkUrl: 'https://is1-ssl.mzstatic.com/a/600x600bb.jpg', catalogId: 1, link: 'l' }
+  let store = openStore(path)
+  store.saveClip('A', clip)
+  store.saveColour('A', '#aabbcc')
+  store.setRealDeletion(true)
+  store.close()
+  // Opened again with the same rule: the colour stays.
+  store = openStore(path)
+  assert.equal(store.clip('A')?.colour, '#aabbcc')
+  store.close()
+
+  // A database from before the rule had a number.
+  const db = new DatabaseSync(path)
+  db.exec("DELETE FROM settings WHERE key = 'colourRule'")
+  db.close()
+  store = openStore(path)
+  assert.deepEqual({ ...store.clip('A') }, { ...clip, colour: null })
+  assert.ok(store.colourMissing('A'))
+  assert.ok(store.realDeletion())
+  store.saveColour('A', '#112233')
+  store.close()
+  store = openStore(path)
+  assert.equal(store.clip('A')?.colour, '#112233')
+  store.close()
+})
+
+test('many missing colours are asked for one by one, with a gap', async (t) => {
+  const store = openStore(':memory:')
+  t.after(store.close)
+  const songs = Array.from({ length: 5 }, (_, i): Song => ({ id: `S${i}`, title: 'T', artist: 'X', album: '', durationSec: 200, year: 0, genre: '', starred: true, cloudStatus: '' }))
+  for (const s of songs) store.saveClip(s.id, { status: 'match', previewUrl: null, artworkUrl: `https://is1-ssl.mzstatic.com/${s.id}/600x600bb.jpg`, catalogId: 1, link: null })
+  const at: number[] = []
+  let open = 0
+  let most = 0
+  const fakeFetch = async () => {
+    at.push(performance.now())
+    most = Math.max(most, ++open)
+    await new Promise((r) => setTimeout(r, 2))
+    open--
+    return new Response(null, { status: 404 })
+  }
+  createClips(store, { fetch: fakeFetch, coverGapMs: 20 }).want(songs)
+  while (songs.some((s) => store.colourMissing(s.id))) await new Promise((r) => setTimeout(r, 2))
+  // The last gap must end before the store closes.
+  await new Promise((r) => setTimeout(r, 40))
+  assert.equal(most, 1)
+  assert.equal(at.length, 5)
+  assert.ok(at[4] - at[0] >= 70, `${at[4] - at[0]} ms`)
 })
 
 test('the pixels of a small PNG, with every way a line can be packed', () => {
@@ -93,7 +152,7 @@ test('covers: only the cover server is asked, old clips get their colour, and tr
     if (broken) return new Response(null, { status: 503 })
     return String(url).includes('/a/') ? new Response(new Uint8Array(yellow)) : new Response(null, { status: 404 })
   }
-  const clips = createClips(store, { fetch: fakeFetch, gapMs: 1, retryMs: 1 })
+  const clips = createClips(store, { fetch: fakeFetch, gapMs: 1, coverGapMs: 1, retryMs: 1 })
   clips.onColour((id) => told.push(id))
   const until = async (done: () => boolean) => { while (!done()) await new Promise((r) => setTimeout(r, 2)) }
 
@@ -135,4 +194,54 @@ test('previews do not wait for a cover server that has trouble', async (t) => {
   await new Promise((r) => setTimeout(r, 20))
   // The second song does not ask again, and its colour is still to be found.
   assert.deepEqual([covers, store.clip('B')?.previewUrl, store.colourMissing('B')], [1, 'p', true])
+})
+
+const known = (id: string) => ({ status: 'match' as const, previewUrl: null, artworkUrl: `https://is1-ssl.mzstatic.com/${id}/600x600bb.jpg`, catalogId: 1, link: null })
+const five = ['A', 'B', 'C', 'D', 'E'].map((id): Song => ({ id, title: id, artist: 'X', album: '', durationSec: 200, year: 0, genre: '', starred: true, cloudStatus: '' }))
+/** True when it came true in time. */
+async function soon(done: () => boolean) {
+  const end = Date.now() + 2000
+  while (!done() && Date.now() < end) await new Promise((r) => setTimeout(r, 2))
+  return done()
+}
+
+test('after one failed cover the colours go on by themselves', async (t) => {
+  const store = openStore(':memory:')
+  t.after(store.close)
+  t.mock.method(console, 'warn', () => {})
+  for (const s of five) store.saveClip(s.id, known(s.id))
+  let covers = 0
+  createClips(store, { fetch: async () => new Response(null, { status: covers++ ? 404 : 503 }), coverGapMs: 1, retryMs: 20 }).want(five)
+  assert.ok(await soon(() => !five.some((s) => store.colourMissing(s.id))))
+  // The last gap must end before the store closes.
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(covers, 6)
+})
+
+test('while the search refuses, covers go on, and the search is tried again by itself', async (t) => {
+  const store = openStore(':memory:')
+  t.after(store.close)
+  t.mock.method(console, 'warn', () => {})
+  const others = five.filter((s) => s.id !== 'B')
+  for (const s of others) store.saveClip(s.id, known(s.id))
+  let searches = 0
+  let refused = true
+  const fakeFetch = async (url: URL | string | Request) => {
+    if (String(url).includes('mzstatic')) return new Response(null, { status: 404 })
+    searches++
+    return refused ? new Response(null, { status: 403 }) : Response.json({ results: [] })
+  }
+  const clips = createClips(store, { fetch: fakeFetch, gapMs: 1, coverGapMs: 1, retryMs: 300 })
+  clips.want(five)
+  assert.ok(await soon(() => !others.some((s) => store.colourMissing(s.id))))
+  assert.equal(searches, 1)
+  // A new list does not end the pause, and a page does not wait for it.
+  clips.want(five)
+  assert.equal(await clips.get(five[1], 60_000), undefined)
+  assert.equal(searches, 1)
+  refused = false
+  assert.ok(await soon(() => !!store.clip('B')))
+  await new Promise((r) => setTimeout(r, 20))
+  // Once in each country.
+  assert.equal(searches, 3)
 })

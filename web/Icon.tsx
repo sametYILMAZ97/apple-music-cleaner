@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 const line = (d: string, width = 1.7) => <path d={d} fill="none" stroke="currentColor" strokeWidth={width} />
 const fill = (d: string) => <path d={d} fill="currentColor" />
 
-/** Small pictures for controls, drawn in a box of 16. */
+/** Small pictures for controls, drawn in a box of 16 and 16 px large without another size. */
 const ICONS = {
   play: fill('M4 2.5v11l9.5-5.5z'),
   pause: fill('M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z'),
@@ -15,6 +15,10 @@ const ICONS = {
   up: line('M3 7l5-5 5 5M8 2.5V14'),
   down: line('M4 6.2 8 10l4-3.8'),
   check: line('M2.5 8.5 6.2 12 13.5 4', 1.9),
+  /** Two small arrows: a menu. */
+  chevron: line('M5 6.2 8 3.2l3 3M5 9.8l3 3 3-3', 1.5),
+  /** A short line: not liked there. */
+  dash: line('M3 8h10', 2),
   folder: line('M1.5 3.5h4.2l1.5 1.8h7.3v7.7h-13z', 1.5),
   warn: (
     <>
@@ -26,8 +30,8 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS
 
-export const Icon = ({ name, className = 'size-4' }: { name: IconName; className?: string }) => (
-  <svg className={`shrink-0 ${className}`} viewBox="0 0 16 16" aria-hidden>
+export const Icon = ({ name, className = '' }: { name: IconName; className?: string }) => (
+  <svg className={`ic ${className}`} viewBox="0 0 16 16" aria-hidden>
     {ICONS[name]}
   </svg>
 )

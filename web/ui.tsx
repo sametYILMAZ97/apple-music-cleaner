@@ -1,5 +1,5 @@
 import { animate, motion, useMotionValue, useTransform } from 'motion/react'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon } from './Icon.tsx'
 import { number } from './measure.ts'
 
@@ -28,7 +28,7 @@ export function useSize(box: RefObject<HTMLElement | null>, parent = false) {
 }
 
 /**
- * A poster numeral: the count of a zone. `className` gives the size.
+ * A big number. `className` gives the size.
  * A new value moves it up by 6 px and back. `rise`: it counts up from 0 once, when the page opens.
  */
 export function Numeral({ value, rise = false, className = '' }: { value: number; rise?: boolean; className?: string }) {
@@ -55,23 +55,28 @@ export function Numeral({ value, rise = false, className = '' }: { value: number
 }
 
 /**
- * A ruled table: 2 px of ink above, a line below each row. `lines="ink"`: ink lines, for the facts of a song.
- * `label`: the width of the label column in px. `right`: the values stand at the right end, under a thin line.
+ * The largest size from `max` down to `min` px (steps of 4 %) at which `ok` is true. It sets the size of the element while it looks.
+ * Null when none fits; then the element keeps the last size. Call it in a layout effect, and again when the fonts are there.
  */
-export const Ruled = ({ lines = 'hair', label, right = false, className = '', children }: { lines?: 'hair' | 'ink'; label?: number; right?: boolean; className?: string; children: ReactNode }) => (
-  <dl className={cls('ruled', lines === 'ink' && 'ink', right && 'right', className)} style={label ? ({ '--label': `${label}px` } as CSSProperties) : undefined}>
-    {children}
-  </dl>
-)
-/** One row of a ruled table. `measure`: the value is a measured number. `warn`: label and value are a warning. */
+export function fitText(el: HTMLElement, max: number, min: number, ok: () => boolean) {
+  for (let size = max; size >= min; size = Math.min(size - 1, size * 0.96)) {
+    el.style.fontSize = `${size.toFixed(1)}px`
+    if (ok()) return size
+  }
+  return null
+}
+
+/** Facts between lines, on a panel: the label at the left, the value at the right end. */
+export const Ruled = ({ children }: { children: ReactNode }) => <dl className="ruled">{children}</dl>
+/** One row of the facts. `measure`: the value is a year, a time or a count, in typewriter letters. `warn`: label and value are a warning. */
 export const Fact = ({ label, measure = false, warn = false, children }: { label: ReactNode; measure?: boolean; warn?: boolean; children: ReactNode }) => (
   <div className={cls('fact', warn && 'alert')}>
     <dt>{label}</dt>
-    <dd className={measure ? 'measure' : undefined}>{children}</dd>
+    <dd className={measure ? 'mono' : undefined}>{children}</dd>
   </div>
 )
 
-/** A warning line: the sign, then the text. On a tint and on red it is full ink by itself. */
+/** A warning line: the sign, then the text. On a strong colour it has the colour of the letters there. */
 export const Warn = ({ className = '', children }: { className?: string; children: ReactNode }) => (
   <p className={`warn ${className}`}>
     <Icon name="warn" />

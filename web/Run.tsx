@@ -1,71 +1,45 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Disc, RunView } from '../server/app.ts'
 import type { ReportItem } from '../server/batch.ts'
 import { api, message } from './api.ts'
-import { Band, Page, Strip, Strips, Zone } from './Band.tsx'
 import { Control } from './Control.tsx'
 import { Heap } from './Heap.tsx'
-import { Icon } from './Icon.tsx'
-import { Rows } from './KeptZone.tsx'
-import { RunIndex, type Part } from './RunIndex.tsx'
+import { KeptBox } from './KeptBox.tsx'
 import { number, songs } from './measure.ts'
-import { countNow, type SongState } from './RunMeasure.ts'
-import { Fit, LibraryScale, SongMarks } from './RunParts.tsx'
-import { calm, cls, Numeral, spring } from './ui.tsx'
-import { Record } from './Vinyl.tsx'
+import { Notice, Panel, Shell, Top } from './Panel.tsx'
+import { RunIndex, type Part } from './RunIndex.tsx'
+import { countNow, staysFor, type SongState } from './RunMeasure.ts'
+import { Folder, Now, SongMarks } from './RunParts.tsx'
+import { Fit, Words } from './RunWords.tsx'
+import { calm, Numeral, Warn } from './ui.tsx'
+import './Run.css'
+
+/** While songs go, the words leave at least this much room in px. So the first records break below them, and not behind them. */
+const FLOOR = 64
 
 const disc = (i: ReportItem): Disc => ({ id: i.songId, artworkUrl: i.artworkUrl, colour: null })
-/** More whole records than this do not fit on the floor of a test. The numeral still counts all of them. */
-const WHOLE = 300
 
-const Title = ({ children }: { children: ReactNode }) => <h1 className="poster text-[clamp(40px,7.4cqw,84px)]/[0.95] [font-stretch:94%]">{children}</h1>
-/** The line beside a numeral, on its base line. */
-const beside = 'head text-[clamp(22px,0.26em,44px)]'
-/** What is said about the result, and its controls at the right end. */
-const Say = ({ acts, children }: { acts: ReactNode; children?: ReactNode }) => (
-  <div className="mt-[clamp(8px,2cqh,18px)] grid items-end gap-x-(--pad) gap-y-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-    <div className="small max-w-[46ch] text-[14px] text-pretty">{children}</div>
-    <div className="flex flex-wrap gap-2 max-sm:*:min-w-fit max-sm:*:flex-1 sm:grid sm:auto-cols-fr sm:grid-flow-col sm:*:min-w-(--w)">{acts}</div>
+/** The headline, as large as the panel allows, and the line below it. */
+const Title = ({ children }: { children: ReactNode }) => (
+  <div>
+    <Fit as="h1" share={0.15} most={190} className="ru-title">
+      {children}
+    </Fit>
+    <hr />
   </div>
 )
-
-/** The song that goes now. When Music confirms, its record falls from the box of `from` on the heap and breaks there. */
-function Now({ song, first, from, stop }: { song?: ReportItem; first: boolean; from: React.Ref<HTMLDivElement>; stop: ReactNode }) {
-  return (
-    <div className="mt-[clamp(10px,2.6cqh,26px)] grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-[clamp(14px,2.4cqw,26px)] gap-y-3 border-t-2 border-b border-ink py-[clamp(10px,2cqh,18px)] xl:grid-cols-[auto_minmax(0,1fr)_auto]">
-      <div ref={from} className="aspect-square w-[clamp(84px,25cqh,230px)] max-sm:w-[clamp(84px,28cqw,140px)]">
-        {song && (
-          // The next one comes in from the left, after the last one fell.
-          <motion.div key={song.songId} initial={first ? false : { x: '-130%' }} animate={{ x: 0 }} transition={{ ...spring, delay: 0.25 }}>
-            <Record id={song.songId} art={song.artworkUrl} turn={20} className="w-full shadow-[0_2px_3px_rgb(60_10_0/0.5),0_10px_16px_-4px_rgb(80_14_0/0.4)]!" />
-          </motion.div>
-        )}
-      </div>
-      {/* After the last record flew over this place, or it would cover the new title. */}
-      <motion.div key={song?.songId ?? 'end'} className="min-w-0 wrap-anywhere" initial={first ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: calm() ? 0 : 0.4 }}>
-        <p className="small">Now</p>
-        {/* After the last song the app reads the library again. */}
-        <p className="my-0.75 font-display text-[clamp(20px,3.4cqw,34px)]/[1.05] font-extrabold tracking-[-0.02em] text-balance [font-stretch:94%]">{song ? song.title : 'Checking your library'}</p>
-        {song && <p className="font-display text-[16px]/[1.2] font-semibold">{song.artist}</p>}
-      </motion.div>
-      <div className="grid max-xl:col-span-full">{stop}</div>
-    </div>
-  )
-}
-
-/** The folder of the backup. A click selects all of it. A long path wraps after a slash, so it is ruled text and not a control: those are all equally high. */
-const Folder = ({ path }: { path: string }) => (
-  <div className="mt-2 flex gap-2.5 border-y border-hair py-2">
-    <Icon name="folder" className="mt-px size-4" />
-    <span className="min-w-0 font-mono text-[13px]/[1.35] font-medium wrap-anywhere select-all">
-      {path.split(/(?<=\/)/).map((part, i) => (
-        <Fragment key={i}>
-          {part}
-          <wbr />
-        </Fragment>
-      ))}
-    </span>
+/** A count, and what it counts on its base line. */
+const Count = ({ as = 'div', value, children }: { as?: 'div' | 'h1'; value: ReactNode; children: ReactNode }) => (
+  <Fit as={as} share={0.18} most={220} className="ru-so">
+    {value} <span>{children}</span>
+  </Fit>
+)
+/** What the numbers mean, and the controls at the right end. */
+const Tell = ({ acts, children }: { acts: ReactNode; children?: ReactNode }) => (
+  <div className="ru-tell">
+    <div>{children}</div>
+    <div className="ru-acts">{acts}</div>
   </div>
 )
 
@@ -75,7 +49,14 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
+  /** The deletion is over, but its last record still falls. */
+  const [falls, setFalls] = useState(false)
+  /** How many songs are deleted, and when the last one went. */
+  const gone = useRef({ count: Infinity, at: 0 })
   const record = useRef<HTMLDivElement>(null)
+  /** How high the heap may get, and how high it lies now. */
+  const [high, setHigh] = useState<number>()
+  const [top, setTop] = useState<number>()
   /** The first song of now is there when the page opens. Later ones come in. */
   const opened = useRef<string | undefined>(undefined)
   /** What the page showed first. It is there at once. */
@@ -89,9 +70,14 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
       try {
         const next = await api<RunView>('run')
         if (left) return
+        const count = next.items.filter((i) => i.state === 'deleted').length
+        if (count !== gone.current.count) gone.current = { count, at: count > gone.current.count ? Date.now() : 0 }
+        again = next.status === 'running'
+        const stays = again || calm() ? 0 : staysFor(gone.current.at, Date.now())
+        setFalls(stays > 0)
+        if (stays) timer = window.setTimeout(() => setFalls(false), stays)
         setRun(next)
         setError('')
-        again = next.status === 'running'
       } catch (err) {
         if (!left) setError(message(err))
       }
@@ -117,18 +103,17 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
 
   if (!run)
     return (
-      <Page kind="result">
-        <Band onBack={onExit} />
-        <Strips>{error && <Strip key={error}>{error}</Strip>}</Strips>
-        <Zone as="main" tone="red" className="border-ink max-lg:min-h-30 max-lg:border-b lg:border-r" />
-        <Zone as="aside" className="p-(--pad)">
+      <Shell kind="result" top={<Top onBack={onExit} />} notices={error && <Notice key={error}>{error}</Notice>}>
+        {/* Not red yet: it can be a test. */}
+        <Panel area="now" as="main" className="ru-field" />
+        <Panel area="index" as="aside" className="p-(--pad)">
           {!error && (
-            <p className="small quiet" role="status">
+            <p className="quiet text-[13px]" role="status">
               Loading…
             </p>
           )}
-        </Zone>
-      </Page>
+        </Panel>
+      </Shell>
     )
 
   const by = (...states: ReportItem['state'][]) => run.items.filter((i) => states.includes(i.state))
@@ -136,10 +121,10 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
   const failed = by('failed')
   const open = by('planned', 'unstarred')
   const total = run.items.length
-  const running = run.status === 'running'
-  const stopped = run.status === 'stopped'
+  const running = run.status === 'running' || falls
+  const stopped = run.status === 'stopped' && !falls
   // A test does not say which song it checks now.
-  const current = running && !run.dry ? open[0] : undefined
+  const current = running && !falls && !run.dry ? open[0] : undefined
   opened.current ??= current?.songId ?? 'none'
 
   const { countBefore } = run
@@ -148,93 +133,97 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
   // No song is left, and the app reads the library again. There is nothing to stop.
   const checking = !run.dry && !open.length
   const stop = (
-    <Control icon="stop" className="min-w-(--w)" onClick={() => act('run/stop')} disabled={busy || run.stopping || checking}>
+    <Control icon="stop" className="min-w-(--w)" onClick={() => act('run/stop')} disabled={busy || run.stopping || checking || falls}>
       {run.stopping && !checking ? 'Stopping after this song…' : 'Stop'}
     </Control>
   )
 
-  function top(run: RunView) {
+  function words(run: RunView) {
     if (run.dry && running)
       return (
         <>
           <Title>Testing {songs(total)}…</Title>
-          <p className="mt-3 mb-5 text-[15px]">Nothing gets deleted.</p>
-          {stop}
+          <Tell acts={stop}>
+            <p className="strong">Nothing gets deleted.</p>
+          </Tell>
         </>
       )
     if (run.dry)
       return (
         <>
           <Title>{stopped ? 'Test stopped' : 'Test finished'}</Title>
-          {stopped ? (
-            <p className="mt-3 font-display text-[clamp(19px,3.4cqw,26px)]/[1.2] font-bold">The test did not finish.</p>
-          ) : (
-            <Fit className="mt-[clamp(8px,2cqh,18px)] items-baseline gap-3.5">
-              <span className="num">{number(open.length)}</span>
-              <h2 className={beside}>of {songs(total)} can be deleted</h2>
-            </Fit>
-          )}
-          <Say
+          {!stopped && <Count value={<span className="num">{number(open.length)}</span>}>of {songs(total)} can be deleted</Count>}
+          <Tell
             acts={
-              <Control tone="ink" end="right" onClick={onReview}>
+              <Control tone="blue" end="right" onClick={onReview}>
                 Back to the list
               </Control>
             }
           >
-            <p className="text-[15px]">This was only a test. Your library did not change.</p>
-          </Say>
+            {stopped && <p className="strong">The test did not finish.</p>}
+            <p className="say quiet">This was only a test. Your library did not change.</p>
+          </Tell>
         </>
       )
-    if (running)
+    if (running) {
+      const left = open.length - (current ? 1 : 0)
       return (
         <>
-          <p className="font-display text-[clamp(17px,2.5cqw,24px)]/none font-bold">Deleting {songs(total)}…</p>
-          <Fit className="mt-[clamp(8px,2cqh,18px)] items-baseline gap-3.5">
-            <Numeral value={deleted.length} />
-            <h1 className={beside}>of {number(total)} deleted</h1>
-          </Fit>
-          <SongMarks states={run.items.map((i): SongState => (i === current ? 'now' : i.state === 'deleted' ? 'deleted' : i.state === 'failed' ? 'skipped' : 'left'))} />
-          <Now song={current} first={opened.current === current?.songId} from={record} stop={stop} />
-          <p role="status" className="mt-[clamp(8px,1.8cqh,14px)] flex flex-wrap gap-x-4.5 font-display text-[15px]/[1.4] font-semibold">
+          {/* Above the songs, so no record breaks over this warning. */}
+          <div>
+            <p className="ru-cap">Deleting {songs(total)}…</p>
+            <p className="ru-care say">Don't change your library in Music now. You can close this tab, but keep the app running.</p>
+          </div>
+          <Count as="h1" value={<Numeral value={deleted.length} />}>
+            of {number(total)} deleted
+          </Count>
+          <SongMarks
+            label={[`${number(deleted.length)} deleted`, failed.length > 0 && `${number(failed.length)} skipped`, `${number(left)} left`].filter(Boolean).join(', ')}
+            states={run.items.map((i): SongState => (i === current ? 'now' : i.state === 'deleted' ? 'deleted' : i.state === 'failed' ? 'skipped' : 'left'))}
+          />
+          <p role="status" className="ru-left">
             <span className="sr-only">{number(deleted.length)} deleted, </span>
             {failed.length > 0 && (
-              <span className="inline-flex items-center gap-1.75">
-                <i className="h-3.5 w-0.75 bg-paper" />
+              <span>
+                <i />
                 {number(failed.length)} skipped
               </span>
             )}
-            <span className="inline-flex items-center gap-1.75">
-              <i className="mb-1 h-1.5 w-0.75 self-end bg-ink" />
-              {number(open.length - (current ? 1 : 0))} left
+            <span>
+              <i className="short" />
+              {number(left)} left
             </span>
           </p>
-          <p className="small mt-0.75 text-pretty">Don't change your library in Music now. You can close this tab, but keep the app running.</p>
+          <hr />
+          <Now song={current} end={open.length ? 'Stopping' : 'Checking your library'} first={opened.current === current?.songId} from={record} stop={stop} />
         </>
       )
+    }
     return (
       <>
         <Title>{stopped ? 'Deletion stopped' : deleted.length ? `${songs(deleted.length)} deleted` : 'No songs deleted'}</Title>
         {countBefore !== null && (
           <Fit
-            className="mt-[clamp(10px,2.4cqh,26px)] items-center gap-[0.16em] *:[.num]:pb-[0.1em]"
+            share={0.17}
+            most={210}
+            className="ru-went"
             label={countAfter === null ? `${number(countBefore)} songs before` : `Your library went from ${number(countBefore)} to ${songs(countAfter)}.`}
           >
-            <span className={cls('num', countAfter !== null && 'text-ink/70')}>{number(countBefore)}</span>
+            <span className={countAfter === null ? undefined : 'old'}>{number(countBefore)}</span>
             {countAfter !== null && (
               <>
-                <svg viewBox="0 0 24 24" className="mb-[0.1em] size-[0.62em] flex-none" aria-hidden>
-                  <path d="M13 4l8 8-8 8M20.5 12H2" fill="none" stroke="currentColor" strokeWidth={3.4} />
+                <svg viewBox="0 0 66 50" fill="none" stroke="currentColor" strokeWidth={10} aria-hidden>
+                  <path d="M0 25H58M37 3.5 59 25 37 46.5" />
                 </svg>
-                <span className="num">{number(countAfter)}</span>
+                <span>{number(countAfter)}</span>
               </>
             )}
           </Fit>
         )}
-        {countBefore !== null && countAfter !== null && countBefore > countAfter && <LibraryScale before={countBefore} after={countAfter} />}
-        <Say
+        <Tell
           acts={
             !stopped ? (
-              <Control tone="ink" end="right" onClick={onExit}>
+              <Control tone="blue" end="right" onClick={onExit}>
                 Back to the start page
               </Control>
             ) : open.length ? (
@@ -248,15 +237,22 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
               </>
             ) : (
               // It stopped while it read the library at the end. No song is left, so this only reads it again.
-              <Control tone="ink" onClick={() => act('run/continue')} disabled={busy}>
+              <Control tone="blue" onClick={() => act('run/continue')} disabled={busy}>
                 Check the library again
               </Control>
             )
           }
         >
-          {countAfter === null && countBefore !== null && <p className="mb-1.25 font-display text-[clamp(17px,2.5cqw,22px)]/[1.2] font-bold">Your library had {songs(countBefore)} before.</p>}
-          {deleted.length > 0 && <p>iCloud can bring songs back. Keep the app running: it looks again after 5 minutes and marks them for you.</p>}
-        </Say>
+          {countBefore !== null &&
+            (countAfter === null ? (
+              <p className="strong less">Your library had {songs(countBefore)} before.</p>
+            ) : (
+              <p className="strong">
+                Your library went from {number(countBefore)} to {songs(countAfter)}.
+              </p>
+            ))}
+          {deleted.length > 0 && <p className="say">iCloud can bring songs back. Keep the app running: it looks again after 5 minutes and marks them for you.</p>}
+        </Tell>
       </>
     )
   }
@@ -267,50 +263,54 @@ export function Run({ onExit, onReview }: { onExit: () => void; onReview: () => 
     items: run.items,
     look: (i) => (i.state === 'failed' ? 'skipped' : run.dry ? 'plain' : i.state === 'deleted' ? 'deleted' : i === current ? 'now' : 'left'),
   }
+  // The heads say what happened, so these rows say only the reason.
   const lists: Part[] = [
-    { title: 'Skipped', items: failed, look: () => 'skipped' },
-    { title: 'Deleted', text: run.backupDir ? 'All of them are in the backup.' : undefined, items: deleted, look: () => 'deleted' },
+    { title: 'Skipped', items: failed, look: () => 'plain' },
+    { title: 'Deleted', text: run.backupDir ? 'All of them are in the backup.' : undefined, items: deleted, look: () => 'plain' },
     { title: !run.dry ? 'Not deleted yet' : stopped ? 'Not checked' : 'Can be deleted', items: open, look: () => 'plain' },
   ]
   const backup = run.backupDir
     ? running ? 'The backup was saved before the first song. It is in this folder:' : 'Titles, artists and Apple Music links are saved in this folder:'
     : running ? 'The backup is saved before the first song.' : 'No backup was saved.'
+  const said = run.dry ? (running ? 'Testing. Nothing gets deleted.' : 'This was a test.') : running ? 'Deleting. Keep the app running.' : stopped ? 'The deletion stopped.' : 'The deletion is finished.'
   const state = `${run.dry} ${running}`
   began.current ||= state
 
   return (
-    <Page kind="result">
-      <Band onBack={onExit} right={run.dry ? (running ? 'Testing. Nothing gets deleted.' : 'This was a test.') : running ? 'Deleting. Keep the app running.' : stopped ? 'The deletion stopped.' : 'The deletion is finished.'} />
-      <Strips>
-        {error && <Strip key={`error ${error}`}>{error}</Strip>}
-        {run.problem && <Strip key={`problem ${run.problem}`}>{run.problem}</Strip>}
-      </Strips>
+    <Shell
+      kind="result"
+      top={<Top onBack={onExit} right={<span className="quiet">{said}</span>} />}
+      notices={[error && <Notice key={`error ${error}`}>{error}</Notice>, run.problem && <Notice key={`problem ${run.problem}`}>{run.problem}</Notice>].filter(Boolean)}
+    >
       {/* Nothing is deleted in a test, so nothing is red and nothing is broken. */}
-      <Zone as="main" tone={run.dry ? 'paper' : 'red'} className="@container flex flex-col border-ink px-(--pad) pt-(--pad) max-lg:border-b lg:border-r lg:[container-type:size]">
-        {/* The text changes at the end. The heap, the index and the grid do not move. */}
+      <Panel area="now" as="main" red={!run.dry} className={run.dry ? 'ru-field test' : 'ru-field'}>
+        {/* The heap waits until the words know how much room it has. */}
+        {!run.dry && high !== undefined && <Heap form="field" songs={deleted.map(disc)} from={record} high={high} onLevel={({ top }) => setTop(Math.round(top / 4) * 4)} />}
+        {/* The text changes at the end. The heap, the songs and the panels do not move. */}
         {/* Not `initial={false}` on the AnimatePresence: that would also stop the next song of now from coming in. */}
         <AnimatePresence mode="popLayout">
-          <motion.div key={state} className="flex-none" initial={began.current === state ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: calm() ? 0 : 0.2 }}>
-            {top(run)}
+          <motion.div key={state} className="relative flex-none" initial={began.current === state ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: calm() ? 0 : 0.2 }}>
+            <Words top={top !== undefined && running ? Math.max(top, FLOOR) : top} onRoom={run.dry ? undefined : setHigh}>
+              {words(run)}
+            </Words>
           </motion.div>
         </AnimatePresence>
-        {run.dry ? (
-          <div className="relative mt-6 mb-(--pad) min-h-0 flex-1 max-lg:h-60 max-lg:flex-none">{run.status === 'done' && <Rows songs={open.slice(0, WHOLE).map(disc)} />}</div>
-        ) : (
-          <div className="relative -mx-(--pad) mt-7.5 min-h-0 flex-1 max-lg:h-40 max-lg:flex-none">
-            <Heap songs={deleted.map(disc)} from={record} />
+        {/* It stays empty until the test is finished: before that no song is checked for sure. */}
+        {run.dry && (
+          <div className="well min-h-0 flex-1 max-lg:flex-none">
+            <KeptBox songs={run.status === 'done' ? open.map(disc) : []} />
           </div>
         )}
-      </Zone>
-      <Zone as="aside" className="flex flex-col p-(--pad)">
+      </Panel>
+      <Panel area="index" as="aside" className="ru-index">
         <RunIndex key={state} parts={running ? [all] : lists} now={current?.songId} />
-        <section className="mt-[clamp(12px,2vh,22px)] flex-none">
-          <h2 className="head">Backup</h2>
-          <p className="small quiet mt-1">{backup}</p>
+        <section className="ru-backup">
+          <h2 className="head s">Backup</h2>
+          <p className="say quiet">{backup}</p>
           {run.backupDir && <Folder path={run.backupDir} />}
-          {run.withoutLink > 0 && <p className="small mt-1.5 text-warn">{songs(run.withoutLink)} without an Apple Music link. The title, artist and album are saved.</p>}
+          {run.withoutLink > 0 && <Warn className="mt-2.5 text-[14px]">{songs(run.withoutLink)} without an Apple Music link. The title, artist and album are saved.</Warn>}
         </section>
-      </Zone>
-    </Page>
+      </Panel>
+    </Shell>
   )
 }

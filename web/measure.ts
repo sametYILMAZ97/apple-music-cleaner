@@ -11,6 +11,9 @@ export const songWord = (n: number) => (n === 1 ? 'song' : 'songs')
 /** "1 song", "1,105 songs". */
 export const songs = (n: number) => `${number(n)} ${songWord(n)}`
 
+/** A word of one or two letters stays with the next word: "a sun" never breaks there. For titles. */
+export const bind = (text: string) => text.replace(/(^|\s)(\S{1,2})\s/g, '$1$2\u00a0')
+
 /** Seconds as m:ss. From one hour: h:mm:ss. */
 export function clock(seconds: number) {
   const s = Math.max(0, Math.round(seconds))
@@ -18,9 +21,6 @@ export function clock(seconds: number) {
 }
 
 export type Place = 'keep' | 'remove' | 'now' | 'come'
-
-/** The least width of one place on the ruler of a round. */
-const PLACE = 4
 
 /**
  * One mark for each song, in order. When a mark would be narrower than `least` px, one stands for `per` songs.
@@ -50,64 +50,30 @@ export function share<T extends string>(songs: readonly (T | 'now')[], width: nu
 /**
  * The places of the ruler of a round, from the left: the decided songs in their order, the song of now, the songs to come.
  * A song set to "later" is not decided, so it moves to the end.
- * When a place would be narrower than 4 px, one place stands for `per` songs, see `share`.
+ * When a place would be narrower than `least` px, one place stands for 10 songs (or 100) and shows the decision most of them got.
+ * The song of now never gets lost in a group.
  */
-export function roundPlaces(marks: readonly Mark[], width: number): { places: Place[]; per: number } {
-  const decided = marks.filter((m) => m !== null) as Place[]
+export function roundPlaces(marks: readonly Mark[], width: number, least = 4): { places: Place[]; per: number } {
+  const decided = marks.filter((m) => m !== null)
   const songs: Place[] = [...decided, ...marks.slice(decided.length).map((_, i): Place => (i ? 'come' : 'now'))]
-  const { marks: places, per } = share(songs, width, PLACE, 'come')
+  const per = [1, 10, 100].find((n) => !width || width / Math.ceil(songs.length / n) >= least) ?? 1000
+  if (per === 1) return { places: songs, per }
+  const places: Place[] = []
+  for (let i = 0; i < songs.length; i += per) {
+    const part = songs.slice(i, i + per)
+    const kept = part.filter((p) => p === 'keep').length
+    const removed = part.filter((p) => p === 'remove').length
+    // With as many of both, the first one counts.
+    places.push(part.includes('now') ? 'now' : part[0] === 'come' ? 'come' : kept === removed ? part[0] : kept > removed ? 'keep' : 'remove')
+  }
   return { places, per }
 }
 
-/** The step of a count ruler: 5 px for a record. */
-const STEP = 5
-
-/**
- * The marks of a count ruler, from the floor up: one for each of `count` records.
- * `room` is the height they may take. When they would pass it, the step gets smaller, and then only every fifth or tenth mark is drawn.
- * A number stands at every 10, 20, 50 or 100: the first step at which two numbers are 28 px apart.
- */
-export function countMarks(count: number, room: number, from = 12) {
-  if (count < 1 || room <= from) return []
-  const step = Math.min(STEP, (room - from) / count)
-  // A round with the whole library may remove thousands.
-  const every = step >= STEP / 2 ? 1 : step >= STEP / 4 ? 5 : step >= STEP / 20 ? 10 : 100
-  const numbers = [10, 20, 50, 100, 200, 500, 1000, 2000].find((n) => n * step >= 28) ?? 5000
-  const marks: { n: number; y: number; size: '' | 'five' | 'ten'; number: boolean }[] = []
-  for (let n = every; n <= count; n += every) marks.push({ n, y: from + (n - 1) * step, size: n % 10 === 0 ? 'ten' : n % 5 === 0 ? 'five' : '', number: n % numbers === 0 })
-  return marks
+/** The ruler of the library: one mark for every 6 px, never more marks than songs. `done` of them are black: the share that is checked. One song that is checked shows, and so does one that is left. */
+export function libraryMarks(done: number, total: number, width: number) {
+  const count = Math.min(total, Math.floor(width / 6))
+  return { count, done: done > 0 && count > 0 ? Math.min(done < total ? count - 1 : count, Math.max(1, Math.round((done / total) * count))) : 0 }
 }
 
-/** A number every, a middle mark every, a small mark every: in seconds. */
-const TIME_STEPS = [
-  [5, 5, 1],
-  [10, 5, 1],
-  [30, 15, 5],
-  [60, 30, 15],
-  [120, 60, 30],
-  [300, 60, 30],
-  [600, 300, 60],
-  [900, 300, 60],
-  [1800, 600, 300],
-]
-
-type TimeMark = { at: number; size: 'big' | 'mid' | 'small'; text?: string; edge?: 'first' | 'last' }
-
-/**
- * The marks and numbers of the time scale of a song of `seconds`, drawn `width` px wide.
- * The step of the numbers is the first at which two numbers are at least 56 px apart. Marks closer than 3 px are left out.
- * A number too close to 0:00 or to the end gives way to them.
- */
-export function timeMarks(seconds: number, width: number): TimeMark[] {
-  if (!(seconds > 0) || !(width > 0)) return []
-  const px = width / seconds
-  const [big, mid, small] = TIME_STEPS.find(([number]) => number * px >= 56) ?? TIME_STEPS[TIME_STEPS.length - 1]
-  const least = small * px >= 3 ? small : mid * px >= 3 ? mid : big
-  const marks: TimeMark[] = [{ at: 0, size: 'big', text: clock(0), edge: 'first' }]
-  for (let at = least; at < seconds; at += least) {
-    const number = at % big === 0 && at * px >= 40 && (seconds - at) * px >= 52
-    marks.push({ at, size: at % big === 0 ? 'big' : at % mid === 0 ? 'mid' : 'small', ...(number && { text: clock(at) }) })
-  }
-  marks.push({ at: seconds, size: 'big', text: clock(seconds), edge: 'last' })
-  return marks
-}
+/** How full each of the 20 places of a level bar is, from 0 to 1. */
+export const levelPlaces = (value: number, of: number) => Array.from({ length: 20 }, (_, i) => Math.min(1, Math.max(0, (of > 0 ? value / of : 0) * 20 - i)))
