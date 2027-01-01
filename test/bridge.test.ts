@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { createQueue, explain, FakeBridge, toSongs, type RawLibrary, type Song } from '../server/music.ts'
 import { compare, loadSeed } from '../server/seed.ts'
@@ -106,4 +106,58 @@ test('a song that disappears while it is being read counts as gone, other errors
   assert.throws(() => find([{ ...track, name: fail(-1728) }]), /Can't get object/)
   assert.throws(() => find([{ ...track, name: fail(-1743) }], []), /Can't get object/)
   assert.throws(() => find([track, track]), /2 songs/)
+})
+
+test('the place of the player is only read, and never opens Music', () => {
+  const script = readFileSync(new URL('../server/player-position.js', import.meta.url), 'utf8')
+  const asked: string[] = []
+  const read = (music: Record<string, unknown>) => {
+    const answer = (name: string) => () => {
+      asked.push(name)
+      const value = music[name]
+      if (value instanceof Error) throw value
+      return value
+    }
+    const Application = () => ({
+      running: answer('running'),
+      playerState: answer('state'),
+      playerPosition: answer('seconds'),
+      currentTrack: { persistentID: answer('id'), duration: answer('length') },
+    })
+    return JSON.parse(runInNewContext(`${script}; run([])`, { Application }))
+  }
+  const gone = Object.assign(new Error("Can't get object."), { errorNumber: -1728 })
+
+  assert.deepEqual(read({ running: true, state: 'playing', seconds: 72.5, id: 'A', length: 217.3 }), { songId: 'A', seconds: 72.5, length: 217.3, playing: true })
+  assert.equal(read({ running: true, state: 'paused', seconds: 3, id: 'A', length: 10 }).playing, false)
+  assert.equal(read({ running: true, state: 'stopped', seconds: undefined }), null)
+  assert.equal(read({ running: true, state: 'playing', seconds: 3, id: gone }), null)
+  assert.throws(() => read({ running: true, state: Object.assign(new Error('Not authorized.'), { errorNumber: -1743 }) }), /Not authorized/)
+  // A closed Music gets no other question: that one would open it.
+  asked.length = 0
+  assert.deepEqual([read({ running: false }), asked], [null, ['running']])
+})
+
+test('the invented player runs with the clock and stops at the end of the song', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+  const song: Song = { id: 'A', title: 'T', artist: 'A', album: '', durationSec: 200, year: 0, genre: '', starred: true, cloudStatus: 'subscription' }
+  const bridge = new FakeBridge([song])
+  const seconds = async () => (await bridge.position())?.seconds
+  assert.equal(await bridge.position(), null)
+
+  await bridge.play('A', 33)
+  t.mock.timers.tick(4000)
+  assert.deepEqual(await bridge.position(), { songId: 'A', seconds: 70, length: 200, playing: true })
+  await bridge.skip(15)
+  await bridge.toggle()
+  t.mock.timers.tick(60_000)
+  assert.deepEqual(await bridge.position(), { songId: 'A', seconds: 85, length: 200, playing: false })
+  await bridge.toggle()
+  t.mock.timers.tick(100_000)
+  assert.equal(await seconds(), 185)
+  t.mock.timers.tick(15_000)
+  assert.equal(await bridge.position(), null)
+  // It does not start again by itself.
+  t.mock.timers.tick(1000)
+  assert.equal(await bridge.position(), null)
 })

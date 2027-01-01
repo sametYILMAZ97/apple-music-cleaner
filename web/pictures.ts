@@ -118,6 +118,78 @@ export const shine = sheet((c, circle) => {
   rim(0.0145, 3, '#00000099', '#ffffff80')
 })
 
+/**
+ * A small record for a heap, `size` pixels wide, lying below the same two lamps. Its grooves are wide enough to be seen at this size.
+ * `label` paints the cover: it fills a square of 1 x 1 with its middle at 0.
+ */
+export function mini(size: number, label: (c: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const c = canvas.getContext('2d')!
+  // All numbers here are for a record of 96 pixels.
+  c.scale(size / 96, size / 96)
+  c.translate(48, 48)
+  const circle = (r: number) => {
+    c.beginPath()
+    c.arc(0, 0, r, 0, Math.PI * 2)
+  }
+  const ring = (r: number, width: number, colour: string | CanvasGradient) => {
+    circle(r)
+    c.lineWidth = width
+    c.strokeStyle = colour
+    c.stroke()
+  }
+  circle(48)
+  c.fillStyle = '#101011'
+  c.fill()
+  const light = c.createConicGradient(0, 0, 0)
+  const lamp = (angle: number, at: number, sharp: number) => Math.abs(Math.cos(((angle - at) * Math.PI) / 180)) ** sharp
+  for (let a = 0; a <= 360; a += 3) {
+    const cool = 0.62 * lamp(a, 52, 30) + 0.2 * lamp(a, 60, 7)
+    const warm = 0.3 * lamp(a, 128, 40) + 0.08 * lamp(a, 120, 7)
+    const all = cool + warm
+    light.addColorStop(a / 360, `rgb(${Math.round(225 + (30 * warm) / all)} 236 ${Math.round(255 - (45 * warm) / all)} / ${Math.min(0.8, all).toFixed(3)})`)
+  }
+  circle(47.5)
+  c.fillStyle = light
+  c.fill()
+  // A dark line and a thin bright one, in turn.
+  for (let r = 27.2, n = 0; r < 46.4; r += 1.5, n++) {
+    ring(r, 0.75, `rgb(6 6 7 / ${(0.55 + 0.35 * noise(n + 3)).toFixed(3)})`)
+    ring(r + 0.75, 0.35, `rgb(255 255 255 / ${(0.07 + 0.13 * noise(n + 40)).toFixed(3)})`)
+  }
+  for (const r of [32.6, 38.6]) ring(r, 1.1, '#060607')
+  ring(25.6, 3.2, '#08080980')
+  // The label: a little darker than on the whole record, in the same light.
+  c.save()
+  circle(24)
+  c.clip()
+  c.save()
+  c.scale(48, 48)
+  label(c)
+  c.restore()
+  c.fillStyle = '#0c0a0e42'
+  c.fillRect(-24, -24, 48, 48)
+  const paper = c.createLinearGradient(-17, -22, 17, 22)
+  paper.addColorStop(0, '#ffffff42')
+  paper.addColorStop(0.45, '#ffffff00')
+  paper.addColorStop(1, '#0000006b')
+  c.fillStyle = paper
+  c.fillRect(-24, -24, 48, 48)
+  c.restore()
+  circle(1.3)
+  c.fillStyle = '#050505'
+  c.fill()
+  // The round rim, bright on the side of the lamp.
+  ring(47.15, 1.7, '#0a0a0b')
+  const edge = c.createLinearGradient(-34, -38, 34, 38)
+  edge.addColorStop(0, '#ffffffbf')
+  edge.addColorStop(0.5, '#ffffff33')
+  edge.addColorStop(1, '#ffffff57')
+  ring(47.55, 0.6, edge)
+  return canvas
+}
+
 /** The style sheet uses the same pictures. Until they are there, a record is plain black. */
 for (const [name, picture] of Object.entries({ grooves, shine })) {
   picture.toBlob((blob) => blob && document.documentElement.style.setProperty(`--${name}`, `url(${URL.createObjectURL(blob)})`))

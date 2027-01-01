@@ -1,113 +1,80 @@
-import { animate, motion, useMotionValue, useTransform, type HTMLMotionProps } from 'motion/react'
-import { useEffect, useRef, type ReactNode } from 'react'
-import { Icon, type IconName } from './Icon.tsx'
+import { animate, motion, useMotionValue, useTransform } from 'motion/react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Icon } from './Icon.tsx'
+import { number } from './measure.ts'
 
 /** No bounce. For everything I did not throw. */
 export const spring = { type: 'spring', bounce: 0, duration: 0.4 } as const
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The soft spring, or no time at all for someone who wants no motion. For a height or a size: Motion only stops moves by itself. */
+export const soft = () => (calm() ? { duration: 0 } : spring)
 
-const KINDS = {
-  primary: 'min-h-14 rounded-full bg-paper px-6 font-semibold text-ink shadow-[inset_0_-3px_0_#0000001f,0_8px_20px_#0006]',
-  danger: 'min-h-14 rounded-full bg-remove px-6 font-semibold text-ink shadow-[inset_0_-3px_0_#0000001f,0_8px_20px_#0006]',
-  quiet: 'min-h-12 rounded-full bg-raised px-5 inset-shadow-[0_1px_0_#ffffff14]',
-  round: 'grid size-12 shrink-0 place-items-center rounded-full bg-raised/80',
-  bare: '',
+/** Class names without the empty ones. */
+export const cls = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ')
+
+/** The width and height of an element, also after the window changed. 0 x 0 while it is closed. `parent`: of its parent. */
+export function useSize(box: RefObject<HTMLElement | null>, parent = false) {
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const el = parent ? box.current?.parentElement : box.current
+    if (!el) return
+    const measure = () => setSize((old) => (old.width === el.clientWidth && old.height === el.clientHeight ? old : { width: el.clientWidth, height: el.clientHeight }))
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  return size
 }
 
-export const Button = ({ kind = 'quiet', className = '', ...props }: HTMLMotionProps<'button'> & { kind?: keyof typeof KINDS }) => (
-  <motion.button
-    whileTap={{ scale: 0.95 }}
-    transition={{ type: 'spring', bounce: 0.3, duration: 0.3 }}
-    className={`transition-opacity disabled:opacity-35 ${KINDS[kind]} ${className}`}
-    {...props}
-  />
-)
-
-/** One look for everything I can fill in or choose: as high as a button, round ends, the same grey. */
-export const control = 'h-12 rounded-full bg-raised text-base text-paper inset-shadow-[0_1px_0_#ffffff14]'
-export const field = `${control} w-full px-5 placeholder:text-muted`
-
-/** Counts from the old number to the new one. */
-export function Count({ value }: { value: number }) {
-  const shown = useMotionValue(value)
-  const text = useTransform(shown, (v) => Math.round(v).toLocaleString('en'))
+/**
+ * A poster numeral: the count of a zone. `className` gives the size.
+ * A new value moves it up by 6 px and back. `rise`: it counts up from 0 once, when the page opens.
+ */
+export function Numeral({ value, rise = false, className = '' }: { value: number; rise?: boolean; className?: string }) {
+  const shown = useMotionValue(rise && !calm() ? 0 : value)
+  const text = useTransform(shown, (v) => number(Math.round(v)))
+  const y = useMotionValue(0)
+  const opened = useRef(false)
   useEffect(() => {
-    if (calm()) return shown.jump(value)
-    return animate(shown, value, spring).stop
+    if (!opened.current) {
+      opened.current = true
+      if (shown.get() !== value) return animate(shown, value, { duration: 0.6, ease: 'easeOut' }).stop
+      return
+    }
+    shown.jump(value)
+    if (calm()) return
+    y.jump(-6)
+    return animate(y, 0, spring).stop
   }, [value])
-  return <motion.span className="tabular-nums">{text}</motion.span>
+  return (
+    <motion.span className={`num ${className}`} style={{ y }}>
+      {text}
+    </motion.span>
+  )
 }
 
-const TONES = { plain: '', keep: 'text-keep', remove: 'text-remove' }
-
-export const Stats = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <dl className={`grid auto-cols-fr grid-flow-col divide-x divide-line ${className}`}>{children}</dl>
+/**
+ * A ruled table: 2 px of ink above, a line below each row. `lines="ink"`: ink lines, for the facts of a song.
+ * `label`: the width of the label column in px. `right`: the values stand at the right end, under a thin line.
+ */
+export const Ruled = ({ lines = 'hair', label, right = false, className = '', children }: { lines?: 'hair' | 'ink'; label?: number; right?: boolean; className?: string; children: ReactNode }) => (
+  <dl className={cls('ruled', lines === 'ink' && 'ink', right && 'right', className)} style={label ? ({ '--label': `${label}px` } as CSSProperties) : undefined}>
+    {children}
+  </dl>
 )
-export const Stat = ({ label, value, tone = 'plain' }: { label: string; value: number; tone?: keyof typeof TONES }) => (
-  <div className="flex flex-col-reverse justify-end px-4 first:pl-0 last:pr-0">
-    <dt className="text-sm leading-tight text-muted">{label}</dt>
-    <dd className={`text-2xl font-semibold tracking-tight ${TONES[tone]}`}><Count value={value} /></dd>
+/** One row of a ruled table. `measure`: the value is a measured number. `warn`: label and value are a warning. */
+export const Fact = ({ label, measure = false, warn = false, children }: { label: ReactNode; measure?: boolean; warn?: boolean; children: ReactNode }) => (
+  <div className={cls('fact', warn && 'alert')}>
+    <dt>{label}</dt>
+    <dd className={measure ? 'measure' : undefined}>{children}</dd>
   </div>
 )
 
-export function Bar({ value, max, label, className = '' }: { value: number; max: number; label: string; className?: string }) {
-  return (
-    <div
-      className={`h-1 overflow-hidden rounded-full ${className}`}
-      role="progressbar"
-      aria-label={label}
-      aria-valuenow={value}
-      aria-valuemin={0}
-      aria-valuemax={max}
-    >
-      <motion.div className="h-full origin-left rounded-full bg-current" initial={false} animate={{ scaleX: max ? value / max : 0 }} transition={spring} />
-    </div>
-  )
-}
-
-/** Opens a gap for itself, so the page below does not jump. `reveal` scrolls it into view. */
-export function Notice({ children, reveal = false }: { children: ReactNode; reveal?: boolean }) {
-  const box = useRef<HTMLDivElement>(null)
-  return (
-    <motion.div
-      ref={box}
-      role="alert"
-      className="overflow-hidden"
-      initial={{ height: 0, opacity: 0 }}
-      animate={{ height: 'auto', opacity: 1 }}
-      transition={spring}
-      // The message is above the button I clicked.
-      onAnimationComplete={() => reveal && box.current?.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' })}
-    >
-      <div className="flex flex-wrap gap-3 rounded-2xl bg-warn/12 p-4 text-warn [&>p]:basis-full">{children}</div>
-    </motion.div>
-  )
-}
-
-export const Empty = ({ icon, title, children }: { icon?: IconName; title: string; children: ReactNode }) => (
-  <section className="grid justify-items-center gap-3 px-4 py-14 text-center wrap-anywhere">
-    {icon && (
-      <span className="vinyl grid size-28 place-items-center">
-        <span className="grid size-14 place-items-center rounded-full bg-later text-ink">
-          <Icon name={icon} draw />
-        </span>
-      </span>
-    )}
-    <h2 className="mt-2 text-2xl font-semibold tracking-tight">{title}</h2>
-    {children}
-  </section>
-)
-
-/** A slim ledge of dark metal on the wall. Sleeves and broken records are on it. `className` places it. */
-export const Ledge = ({ className = '' }: { className?: string }) => (
-  <div className={`h-3 bg-linear-to-b from-[#4c4d52] via-[#2a2b2e] to-[#111213] inset-shadow-[0_1px_0_#ffffff59] shadow-[0_12px_22px_#000c] ${className}`} aria-hidden />
-)
-
-/** Moves only while something plays. */
-export const Playing = () => (
-  <span className="inline-flex h-3 items-end gap-0.5" aria-hidden>
-    {[0, -400, -700].map((delay) => (
-      <span key={delay} className="h-full w-0.5 origin-bottom animate-bar rounded-full bg-current motion-reduce:animate-none" style={{ animationDelay: `${delay}ms` }} />
-    ))}
-  </span>
+/** A warning line: the sign, then the text. On a tint and on red it is full ink by itself. */
+export const Warn = ({ className = '', children }: { className?: string; children: ReactNode }) => (
+  <p className={`warn ${className}`}>
+    <Icon name="warn" />
+    <span>{children}</span>
+  </p>
 )

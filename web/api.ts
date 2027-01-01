@@ -22,14 +22,26 @@ export const message = (err: unknown) => (err instanceof Error ? err.message : S
 
 /** Calls back when the other device changed something, and after a lost connection. */
 export function onChange(callback: () => void) {
-  const events = new EventSource('/api/events')
-  events.onmessage = callback
-  events.onopen = callback
+  let events: EventSource | undefined
+  const open = () => {
+    events?.close()
+    events = new EventSource('/api/events')
+    events.onmessage = callback
+    events.onopen = callback
+  }
+  // A browser may keep a page that I left, and its connection too. After six of them it would load nothing more from this app.
+  const close = () => events?.close()
+  const back = (e: PageTransitionEvent) => e.persisted && open()
   // Safari can miss a dead connection after the phone was locked.
   const shown = () => document.visibilityState === 'visible' && callback()
+  open()
+  addEventListener('pagehide', close)
+  addEventListener('pageshow', back)
   document.addEventListener('visibilitychange', shown)
   return () => {
-    events.close()
+    close()
+    removeEventListener('pagehide', close)
+    removeEventListener('pageshow', back)
     document.removeEventListener('visibilitychange', shown)
   }
 }

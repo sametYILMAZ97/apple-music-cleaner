@@ -3,16 +3,32 @@ import { cancelBatch, lastVersions, runBatch, type Report } from './batch.ts'
 import type { createClips } from './clips.ts'
 import type { Clip, Store } from './db.ts'
 import { buildDeck, indexLibrary, replay, type DeckFilter, type DeckGroup } from './deck.ts'
-import { MusicError, type MusicBridge, type Song } from './music.ts'
+import { MusicError, type MusicBridge, type Place, type Song } from './music.ts'
 import { createPhone } from './phone.ts'
 import type { SeedSong } from './seed.ts'
 
-export type Card = Song & { group: string; likedOn: SeedSong['likedOn'] | null; related: Song[]; clip: Clip | null }
+/** What a record on a heap or among the kept ones needs: the cover for its label, and the colour of the song. */
+export type Disc = { id: string; artworkUrl: string | null; colour: string | null }
+export type Mark = 'keep' | 'remove' | null
+/** Another version of a song. Its clip has the cover. */
+export type Related = Song & { clip: Clip | null }
+export type Card = Song & { group: string; likedOn: SeedSong['likedOn'] | null; related: Related[]; clip: Clip | null }
 export type SessionView = {
   total: number
   done: number
   /** Removed in this session. The rest of `done` was kept. */
   removed: number
+  /**
+   * One entry for each song of the round, for its ruler: first the decisions in the order I made them, then null for
+   * each song to come. So the first null is the song of now, and a song set to "later" is among the last ones.
+   */
+  marks: Mark[]
+  /** Removed in this round, the oldest first. The heap is built from these. */
+  removedIds: string[]
+  /** The same songs as `removedIds`, as records. */
+  removedDiscs: Disc[]
+  /** Kept in this round, the oldest first. */
+  keptDiscs: Disc[]
   marked: number
   last: { songId: string; decision: string } | null
   /** The next cards. Not all of them, because every swipe sends them again. */
@@ -36,7 +52,12 @@ export type HomeView = {
   deleted: number
   /** How long I need for one song. */
   secondsPerSong: number
-  session: { total: number; done: number } | null
+  /** The open round. `next` is the song on top. */
+  session: { total: number; done: number; removed: number; marks: Mark[]; next: Disc & { title: string; artist: string } } | null
+  /** All marked songs. The heap of the start page is built from these. */
+  markedIds: string[]
+  /** The same songs as `markedIds`, as records. */
+  markedDiscs: Disc[]
   realDeletion: boolean
   /** The address with the secret token while phone mode is on. */
   phoneUrl: string | null
@@ -58,6 +79,8 @@ const PHONE_ROUTES = new Set([
   'POST /api/undo',
   'POST /api/clip',
   'POST /api/music',
+  // Only counts.
+  'POST /api/count',
 ])
 
 class HttpError extends Error {
@@ -83,6 +106,10 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
   let running = false
   let stopping = false
   let recheck: NodeJS.Timeout | undefined
+  /** The song this app started in Music. Only while there is one, Music is asked where it is. */
+  let inMusic: string | null = null
+  /** The last answer of Music about its place, and when I asked. */
+  let read: { at: number; open: boolean; place: Promise<Place | null> } | undefined
   /** The choice of the last round. After a restart the next round uses the normal order. */
   let round: { filter: DeckFilter; size: number } = { filter: {}, size: 50 }
   store.markInterrupted()
@@ -91,6 +118,8 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
   /** Open pages on both devices. They ask for the new state when something changes. */
   const listeners = new Set<ServerResponse>()
   const changed = () => listeners.forEach((l) => l.write('data:\n\n'))
+  // Clips from before the app knew colours get theirs later. Only the next cards are in view.
+  clips.onColour((id) => session()?.songs.slice(0, 3).some((s) => s.id === id) && changed())
 
   /** Keeps the last good snapshot when Music fails or suddenly shows far fewer songs. */
   async function refresh(acceptSmaller = false) {
@@ -116,18 +145,36 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
   function session() {
     const saved = store.lastSession()
     if (!saved) return undefined
-    const { queue, done, removed, lastRow } = replay(saved.songIds, saved.rows)
+    const { queue, done, removed, lastRow, marks, removedIds, keptIds } = replay(saved.songIds, saved.rows)
     // A song can leave the library while the app is open.
     const songs = queue.flatMap((id) => library.byId.get(id) ?? [])
-    // Undo can't bring back a song that is already deleted.
-    return { id: saved.id, songs, done, removed, total: done + songs.length, lastRow: lastRow && library.byId.has(lastRow.songId) ? lastRow : undefined }
+    return {
+      id: saved.id,
+      songs,
+      done,
+      removed,
+      total: done + songs.length,
+      // Undo can't bring back a song that is already deleted.
+      lastRow: lastRow && library.byId.has(lastRow.songId) ? lastRow : undefined,
+      marks: [...marks, ...songs.map(() => null)] as Mark[],
+      removedIds,
+      keptIds,
+    }
+  }
+
+  /** The cover and the colour stay known after the song is deleted. */
+  function disc(id: string): Disc {
+    const clip = store.clip(id)
+    return { id, artworkUrl: clip?.artworkUrl ?? null, colour: clip?.colour ?? null }
   }
 
   /** Looks up previews before the cards are shown. */
   function prepare() {
     const open = session()?.songs
-    // Marked songs come last. The backup needs their links.
-    clips.want([...(open?.length ? open : buildDeck(library, store.verdicts()).slice(0, 10)), ...marked()])
+    const cards = open?.length ? open : buildDeck(library, store.verdicts()).slice(0, 10)
+    const top = cards.slice(0, 3)
+    // The other versions of the next cards show their covers. Marked songs come last. The backup needs their links.
+    clips.want([...top, ...top.flatMap((s) => library.related(s).slice(0, 2)), ...cards, ...marked()])
   }
 
   function marked(): Song[] {
@@ -158,6 +205,10 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
       total: s.total,
       done: s.done,
       removed: s.removed,
+      marks: s.marks,
+      removedIds: s.removedIds,
+      removedDiscs: s.removedIds.map(disc),
+      keptDiscs: s.keptIds.map(disc),
       marked: marked().length,
       // Kept songs would come back forever.
       more: s.songs.length || round.filter.group === 'kept' ? 0 : Math.min(round.size, buildDeck(library, store.verdicts(), round.filter).length),
@@ -166,7 +217,7 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
         ...song,
         group: library.group(song.id),
         likedOn: library.seedById.get(song.id)?.likedOn ?? null,
-        related: library.related(song),
+        related: library.related(song).map((r) => ({ ...r, clip: store.clip(r.id) ?? null })),
         clip: store.clip(song.id) ?? null,
       })),
     }
@@ -198,6 +249,7 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
     running = true
     stopping = false
     playing.abort()
+    inMusic = null
     runBatch(id, { store, bridge, backupRoot, stopped: () => stopping })
       .then((report) => {
         if (!report.dry && report.items.some((i) => i.state === 'deleted')) recheckLater()
@@ -223,6 +275,7 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
   function homeView(): HomeView {
     const verdicts = store.verdicts()
     const s = session()
+    const markedIds = marked().map((x) => x.id)
     const left: Record<string, number> = {}
     for (const song of library.songs) {
       if (!verdicts.has(song.id)) left[library.group(song.id)] = (left[library.group(song.id)] ?? 0) + 1
@@ -236,16 +289,50 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
       left,
       checked: [...verdicts.keys()].filter((id) => ['new', 'check', 'other'].includes(library.group(id))).length,
       kept: library.songs.filter((x) => verdicts.get(x.id) === 'keep').length,
-      marked: marked().length,
+      marked: markedIds.length,
       deleted: store.deletedCount(),
       secondsPerSong: store.swipeSeconds() ?? 8,
-      session: s?.songs.length ? { total: s.total, done: s.done } : null,
+      session: s?.songs.length
+        ? { total: s.total, done: s.done, removed: s.removed, marks: s.marks, next: { ...disc(s.songs[0].id), title: s.songs[0].title, artist: s.songs[0].artist } }
+        : null,
+      markedIds,
+      markedDiscs: markedIds.map(disc),
       realDeletion: store.realDeletion(),
       phoneUrl: phone.url(),
       deletion: deletion(),
       artists: names('artist'),
       genres: names('genre'),
     }
+  }
+
+  /** The choice of songs on the start page. */
+  const filterOf = (body: Record<string, unknown>): DeckFilter => ({
+    group: GROUPS.find((g) => g === body.group),
+    artist: text(body.artist),
+    genre: text(body.genre),
+    sameTitle: body.sameTitle === true,
+  })
+
+  /**
+   * Where the song is that this app started in Music. Null when it does not play there any more.
+   * Only reads. Music is asked once a second at most, also when two devices ask.
+   */
+  function where(): Promise<Place | null> {
+    const started = inMusic
+    if (!started || running) return Promise.resolve(null)
+    // A slow answer is waited for, not asked for again.
+    if (read && (read.open || Date.now() - read.at < 900)) return read.place
+    const place = bridge.position().then((found) => {
+      // Music plays something else, or nothing: the place of my song is not known.
+      if (found?.songId === started) return found
+      if (inMusic === started) inMusic = null
+      return null
+    })
+    const mine = { at: Date.now(), open: true, place }
+    read = mine
+    const answered = () => void (mine.open = false)
+    place.then(answered, answered)
+    return place
   }
 
   function song(id: unknown): Song {
@@ -264,12 +351,7 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
     },
 
     'POST /api/session'(body) {
-      const filter: DeckFilter = body.again === true ? round.filter : {
-        group: GROUPS.find((g) => g === body.group),
-        artist: text(body.artist),
-        genre: text(body.genre),
-        sameTitle: body.sameTitle === true,
-      }
+      const filter = body.again === true ? round.filter : filterOf(body)
       const size = body.again === true ? round.size : Number(body.size ?? 50)
       if (!Number.isInteger(size) || size < 1 || size > 2000) throw new HttpError(400, 'Choose between 1 and 2000 songs.')
       const deck = buildDeck(library, store.verdicts(), filter).slice(0, size)
@@ -280,6 +362,9 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
       changed()
       return sessionView()
     },
+
+    /** How many songs a choice has, before a round is started with it. */
+    'POST /api/count': (body) => ({ songs: buildDeck(library, store.verdicts(), filterOf(body)).length }),
 
     'POST /api/decide'({ songId, decision }, device) {
       if (decision !== 'keep' && decision !== 'remove' && decision !== 'later') throw new HttpError(400, 'Unknown decision.')
@@ -378,14 +463,20 @@ export function createApp({ store, bridge, seed, clips, files, backupRoot, phone
     },
 
     async 'POST /api/music'({ action, songId, percent }) {
+      if (action === 'position') return { place: await where() }
+      // The place changes with each of these, so the next question goes to Music again.
+      read = undefined
       if (action === 'play') {
         const target = song(songId)
         playing.abort()
+        inMusic = null
         if (target.cloudStatus === 'no longer available') throw new HttpError(404, 'Apple Music does not have this song any more.')
         playing = new AbortController()
         await bridge.play(target.id, percent === 0 ? 0 : 33, playing.signal)
+        inMusic = target.id
       } else if (action === 'pause') {
         playing.abort()
+        inMusic = null
         await bridge.pause()
       } else if (action === 'toggle') await bridge.toggle()
       else if (action === 'skip') await bridge.skip(15)

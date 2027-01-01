@@ -3,12 +3,13 @@ import { createRoot } from 'react-dom/client'
 import { MotionConfig, motion } from 'motion/react'
 import type { SessionView } from '../server/app.ts'
 import { api, message } from './api.ts'
+import { Band, Page, Strips, Zone } from './Band.tsx'
+import { Control } from './Control.tsx'
 import { Deck } from './Deck.tsx'
 import { Home } from './Home.tsx'
 import { Review } from './Review.tsx'
 import { Run } from './Run.tsx'
 import { unlock } from './sound.ts'
-import { Button, Empty } from './ui.tsx'
 
 /** Without this, one bug on a screen leaves an empty page. */
 class Crash extends Component<{ children: ReactNode }> {
@@ -17,18 +18,36 @@ class Crash extends Component<{ children: ReactNode }> {
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <main className="mx-auto max-w-md" role="alert">
-        <Empty title="This page has a problem">
-          <p>Your decisions are saved. If a deletion is running, it continues.</p>
-          <p className="text-muted">{message(this.state.error)}</p>
-          <Button kind="primary" className="mt-3" onClick={() => location.reload()}>
+      <Page kind="plain">
+        <Band />
+        <Strips />
+        <Zone as="main" role="alert" className="grid content-center justify-items-start gap-4 overflow-y-auto p-(--pad)">
+          <h1 className="poster text-[clamp(40px,7vw,110px)] text-balance">This page has a problem</h1>
+          <p className="max-w-[46ch] font-display text-[clamp(19px,1.7vw,26px)] leading-tight font-bold">Your decisions are saved. If a deletion is running, it continues.</p>
+          <p className="small quiet max-w-[80ch] wrap-anywhere">{message(this.state.error)}</p>
+          <Control tone="ink" end="right" className="mt-2 w-75 max-w-full" onClick={() => location.reload()}>
             Load the page again
-          </Button>
-        </Empty>
-      </main>
+          </Control>
+        </Zone>
+      </Page>
     )
   }
 }
+
+/** The swipe page before its round is there: the zones in their colours, still empty. */
+const Opening = ({ onExit }: { onExit: () => void }) => (
+  <Page kind="swipe" colour={null}>
+    <Band esc onBack={onExit} />
+    <Strips />
+    <Zone as="aside" tone="red" className="side" />
+    <Zone as="main" tone="tint" className="p-(--pad)">
+      <p className="small quiet" role="status">
+        Loading…
+      </p>
+    </Zone>
+    <Zone as="aside" tone="blue" className="side" />
+  </Page>
+)
 
 type Screen = 'home' | 'swipe' | 'review' | 'report'
 
@@ -88,7 +107,7 @@ function App() {
       ) : screen === 'report' ? (
         <Run onExit={home} onReview={() => to('review')} />
       ) : screen === 'swipe' ? (
-        session && <Deck first={session} onExit={home} onReview={() => to('review')} />
+        session ? <Deck first={session} onExit={home} onReview={() => to('review')} /> : <Opening onExit={home} />
       ) : (
         <Home onOpen={open} onReview={() => to('review')} onRun={() => to('report')} error={error} />
       )}

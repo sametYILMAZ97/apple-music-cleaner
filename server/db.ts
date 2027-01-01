@@ -11,6 +11,8 @@ export type Clip = {
   artworkUrl: string | null
   catalogId: number | null
   link: string | null
+  /** The colour of the song, worked out from its cover. Null: not known, or the cover is grey. */
+  colour: string | null
 }
 
 export type Store = ReturnType<typeof openStore>
@@ -37,6 +39,8 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS clips (
       song_id TEXT PRIMARY KEY, status TEXT NOT NULL, preview_url TEXT, artwork_url TEXT, catalog_id INTEGER, link TEXT, at TEXT NOT NULL
     ) STRICT;
+    -- The colour of a cover. An empty text means: looked at, it has none.
+    CREATE TABLE IF NOT EXISTS colours (song_id TEXT PRIMARY KEY, colour TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS batches (
       id INTEGER PRIMARY KEY, dry_run INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('running', 'done', 'stopped')),
       problem TEXT, backup_dir TEXT, count_before INTEGER, count_after INTEGER, created_at TEXT NOT NULL
@@ -59,6 +63,12 @@ export function openStore(path: string) {
   const insertSong = db.prepare(
     `INSERT INTO songs VALUES (:id, :title, :artist, :album, :durationSec, :year, :genre, :starred, :cloudStatus)`,
   )
+  // Prepared once: a page asks for hundreds of clips at a time.
+  const clipOf = db.prepare(
+    `SELECT c.status, c.preview_url AS previewUrl, c.artwork_url AS artworkUrl, c.catalog_id AS catalogId, c.link, nullif(k.colour, '') AS colour
+     FROM clips c LEFT JOIN colours k ON k.song_id = c.song_id WHERE c.song_id = ?`,
+  )
+  const noColour = db.prepare('SELECT 1 FROM clips WHERE song_id = ? AND artwork_url IS NOT NULL AND song_id NOT IN (SELECT song_id FROM colours)')
 
   function transaction<T>(work: () => T): T {
     db.exec('BEGIN')
@@ -183,15 +193,18 @@ export function openStore(path: string) {
     realDeletion: () => db.prepare("SELECT value FROM settings WHERE key = 'realDeletion'").get()?.value === 'on',
     setRealDeletion: (on: boolean) => db.prepare("INSERT OR REPLACE INTO settings VALUES ('realDeletion', ?)").run(on ? 'on' : 'off'),
 
-    clip: (songId: string) =>
-      db
-        .prepare('SELECT status, preview_url AS previewUrl, artwork_url AS artworkUrl, catalog_id AS catalogId, link FROM clips WHERE song_id = ?')
-        .get(songId) as Clip | undefined,
+    clip: (songId: string) => clipOf.get(songId) as Clip | undefined,
 
-    saveClip: (songId: string, c: Clip) =>
+    saveClip: (songId: string, c: Omit<Clip, 'colour'>) =>
       db
         .prepare('INSERT OR REPLACE INTO clips VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(songId, c.status, c.previewUrl, c.artworkUrl, c.catalogId, c.link, now()),
+
+    /** A cover that nobody looked at yet. */
+    colourMissing: (songId: string) => noColour.get(songId) !== undefined,
+
+    /** Null is an answer too: the cover has no colour, so nobody looks again. */
+    saveColour: (songId: string, colour: string | null) => db.prepare('INSERT OR REPLACE INTO colours VALUES (?, ?)').run(songId, colour ?? ''),
 
     close: () => db.close(),
   }

@@ -2,10 +2,10 @@ import { animate, motion, useMotionValue, useMotionValueEvent, useTransform, typ
 import { useLayoutEffect, useRef, type PointerEvent, type Ref } from 'react'
 import type { Card } from '../server/app.ts'
 import type { Decision } from '../server/deck.ts'
-import { Icon } from './Icon.tsx'
+import type { Seen } from './KeptZone.tsx'
 import { RETURN } from './physics.ts'
 import * as sound from './sound.ts'
-import { Button, calm } from './ui.tsx'
+import { calm, cls, spring } from './ui.tsx'
 import { Vinyl } from './Vinyl.tsx'
 
 export type Throw = { x: number; y: number; vx: number; vy: number }
@@ -13,7 +13,10 @@ export type Throw = { x: number; y: number; vx: number; vy: number }
 type Props = {
   card: Card
   role: 'top' | 'next' | 'leaving'
+  /** It comes back after Undo, from the side it left to. */
   enterFrom?: Decision | null
+  /** It comes back from this place in the window: where it lay among the kept ones. */
+  seen?: Seen | null
   /** It shows up when its pieces are back. */
   waits?: boolean
   leave?: { decision: Decision; from: Throw }
@@ -23,38 +26,25 @@ type Props = {
   /** How far the top record is dragged, 0 to 1. The one below rises with it. */
   pull: MotionValue<number>
   onLean?: (lean: Lean) => void
-  onDecide?: (decision: Decision, from: Throw) => void
+  /** False: not now, the record springs back. */
+  onDecide?: (decision: Decision, from: Throw) => boolean
   onGone?: () => void
 }
 
 const EXIT: Record<Decision, [number, number]> = { remove: [-1, 0], keep: [1, 0], later: [0, -1] }
-const LABEL: Record<Decision, string> = { remove: 'Remove', keep: 'Keep', later: 'Later' }
-const STAMP: Record<Decision, string> = { remove: 'bg-remove', keep: 'bg-keep', later: 'bg-later' }
 const COMMIT = 110
 /** So many pixels turn the record by one degree. */
 export const LEAN = 22
 const BACK = { type: 'spring', stiffness: 300, damping: 28 } as const
+/** The next record comes up to its full size. */
+const RISE = { type: 'spring', bounce: 0.15, duration: 0.55 } as const
 
-const length = (sec: number) => {
-  const s = Math.round(sec)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`
-}
-
-function likedLabel({ likedOn, group }: Card) {
-  if (group === 'new') return 'New in your library'
-  if (!likedOn) return ''
-  if (likedOn.length === 2) return 'Liked on Spotify and YouTube'
-  return likedOn.length ? `Liked on ${likedOn[0] === 'spotify' ? 'Spotify' : 'YouTube'} only` : 'Not liked on Spotify or YouTube'
-}
-
-/** What the record shows while it is dragged: the decision, and how close it is from 0 to 1. */
+/** Where the record leans to while it is dragged, and how close that decision is from 0 to 1. */
 export type Lean = { decision: Decision; strength: number }
 function leaning(x: number, y: number): Lean {
-  return {
-    decision: Math.abs(x) >= Math.abs(y) ? (x < 0 ? 'remove' : 'keep') : 'later',
-    strength: Math.min(1, Math.max(Math.abs(x), -y) / COMMIT),
-  }
+  const across = Math.abs(x) >= Math.abs(y)
+  // Down is no decision.
+  return { decision: across ? (x < 0 ? 'remove' : 'keep') : 'later', strength: Math.min(1, Math.max(0, across ? Math.abs(x) : -y) / COMMIT) }
 }
 
 /** Which way a record goes if it is released here. */
@@ -63,44 +53,35 @@ function direction(x: number, y: number): Decision | null {
   return y <= -COMMIT ? 'later' : null
 }
 
-function Stamp({ decision, x, y, fixed }: { decision: Decision; x: MotionValue<number>; y: MotionValue<number>; fixed?: Decision }) {
-  const strength = useTransform(() => {
-    const lean = leaning(x.get(), y.get())
-    return fixed ? Number(fixed === decision) : lean.decision === decision ? lean.strength : 0
-  })
-  const scale = useTransform(strength, [0, 1], [0.7, 1])
-  return (
-    <motion.strong
-      aria-hidden
-      style={{ opacity: strength, scale }}
-      className={`flex items-center gap-2 rounded-full px-5 py-3 text-2xl leading-none font-bold text-ink shadow-lg shadow-black/50 ${STAMP[decision]}`}
-    >
-      <Icon name={decision} className="size-[1.1em] stroke-3" />
-      {LABEL[decision]}
-    </motion.strong>
-  )
-}
-
-export function SwipeRecord({ card, role, enterFrom, waits, leave, turn = 0, record, pull, onLean, onDecide, onGone }: Props) {
+/** The big record. It fills its parent. A drag throws it, a click plays or pauses. Nothing is printed on it: its text stands beside it. */
+export function SwipeRecord({ card, role, enterFrom, seen, waits, leave, turn = 0, record, pull, onLean, onDecide, onGone }: Props) {
+  const box = useRef<HTMLDivElement>(null)
   const x = useMotionValue(0)
   const y = useMotionValue(0)
   const opacity = useMotionValue(1)
-  /** 1 while it waits below the top record. */
-  const depth = useMotionValue(role === 'next' ? 1 : 0)
+  /** 1 while it waits below the top record. A record that comes back does not rise. */
+  const depth = useMotionValue(role === 'next' || (role === 'top' && !enterFrom && !waits) ? 1 : 0)
+  /** Its size against its place. A record that comes back from the kept ones starts small. */
+  const size = useMotionValue(1)
   const rotate = useTransform(x, (v) => (calm() ? 0 : v / LEAN))
-  const scale = useTransform(depth, [0, 1], [1, 0.94])
+  const scale = useTransform(() => size.get() * (1 - depth.get() * 0.08))
+  /** Two shadows in one place would be too dark. */
+  const shade = useTransform(depth, [0, 1], [1, 0])
   const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; trail: [number, number, number][] } | null>(null)
 
-  const report = () => role === 'top' && onLean?.(leaning(x.get(), y.get()))
+  /** Only a record that was in the hand leans to a decision. One that flies back does not. */
+  const held = useRef(false)
+  const report = () => role === 'top' && held.current && onLean?.(leaning(x.get(), y.get()))
   useMotionValueEvent(x, 'change', report)
   useMotionValueEvent(y, 'change', report)
-  useMotionValueEvent(pull, 'change', (v) => role === 'next' && depth.set(1 - v))
+  // Only half of the way, so the rest of it shows after the throw.
+  useMotionValueEvent(pull, 'change', (v) => role === 'next' && !calm() && depth.set(1 - v / 2))
 
   // The record below becomes the top one and comes up the rest of the way.
   useLayoutEffect(() => {
     if (role !== 'top' || !depth.get()) return
     if (calm()) return depth.jump(0)
-    return animate(depth, 0, BACK).stop
+    return animate(depth, 0, RISE).stop
   }, [role])
 
   /** Springs back from where it is now, with the speed it has now. */
@@ -119,24 +100,32 @@ export function SwipeRecord({ card, role, enterFrom, waits, leave, turn = 0, rec
       const move: ValueAnimationTransition<number> = { duration: far / Math.max(1600, thrown), ease: thrown ? 'linear' : [0.5, 0, 0.9, 0.6] }
       x.set(fromX)
       y.set(fromY)
-      const done = calm()
-        ? [animate(opacity, 0, { duration: 0.2 })]
-        : [animate(x, fromX + dx * far, move), animate(y, fromY + dy * far, move), animate(opacity, 0.4, move)]
-      void Promise.all(done).then(() => onGone?.())
-    } else if (enterFrom) {
-      if (calm()) animate(opacity, [0, 1], { duration: 0.2 })
-      else {
-        const [dx, dy] = EXIT[enterFrom]
-        x.set(dx * innerWidth * 0.6)
-        y.set(dy * innerHeight * 0.6)
-        settle()
+      if (calm()) {
+        // It is gone at once. The light at the edge of the screen stays a moment.
+        opacity.jump(0)
+        const timer = setTimeout(() => onGone?.(), 300)
+        return () => clearTimeout(timer)
       }
+      const done = leave.decision === 'later' ? [animate(y, -far, { ...spring, duration: 0.3, velocity: vy })] : [animate(x, fromX + dx * far, move), animate(y, fromY + dy * far, move)]
+      void Promise.all(done).then(() => onGone?.())
+    } else if (seen && !calm()) {
+      const home = box.current!.parentElement!.getBoundingClientRect()
+      x.set(seen.x - home.x - home.width / 2)
+      y.set(seen.y - home.y - home.height / 2)
+      size.set(seen.size / home.width)
+      for (const [value, end] of [[x, 0], [y, 0], [size, 1]] as const) animate(value, end, spring)
+    } else if (enterFrom && !calm()) {
+      const [dx, dy] = EXIT[enterFrom]
+      x.set(dx * innerWidth * 0.6)
+      y.set(dy * innerHeight * 0.6)
+      settle()
     }
-    return () => [x, y, opacity].forEach((v) => v.stop())
+    return () => [x, y, size, opacity].forEach((v) => v.stop())
   }, [])
 
   function down(e: PointerEvent<HTMLElement>) {
     if (role !== 'top' || e.button !== 0) return
+    held.current = true
     x.stop()
     y.stop()
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -166,17 +155,18 @@ export function SwipeRecord({ card, role, enterFrom, waits, leave, turn = 0, rec
     const p = { x: x.get(), y: y.get(), vx: d.moved ? (e.clientX - startX) / dt : 0, vy: d.moved ? (e.clientY - startY) / dt : 0 }
     // Decide by where the throw would land, not by where it was released.
     const decision = d.moved && e.type === 'pointerup' ? direction(p.x + p.vx * 0.1, p.y + p.vy * 0.1) : null
-    if (decision) onDecide?.(decision, p)
-    else settle(p)
+    if (!decision || !onDecide?.(decision, p)) settle(p)
   }
 
   return (
-    <motion.article
+    <motion.div
+      ref={box}
+      data-role={role}
       style={{ x, y, rotate, scale, opacity }}
       // Round, so a click next to it is not a click on it.
-      className={`@container absolute inset-0 rounded-full will-change-transform ${role === 'top' ? 'cursor-grab touch-none active:cursor-grabbing' : 'pointer-events-none'} ${role === 'leaving' ? 'z-2' : ''}`}
-      aria-hidden={role !== 'top'}
-      inert={role !== 'top'}
+      className={cls('absolute inset-0 rounded-full will-change-transform', role === 'top' ? 'cursor-grab touch-none active:cursor-grabbing' : 'pointer-events-none', role === 'leaving' && 'z-2')}
+      // The controls do the same for a screen reader and for the keyboard.
+      aria-hidden
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -184,57 +174,10 @@ export function SwipeRecord({ card, role, enterFrom, waits, leave, turn = 0, rec
     >
       {/* A plain element: motion ignores a ref that comes later, when the waiting record moves up. */}
       <div ref={record} className="absolute inset-0" />
-      <motion.div
-        className="absolute inset-0 rounded-full shadow-[0_14px_30px_#000b,0_2px_6px_#000a]"
-        initial={waits ? { opacity: 0 } : false}
-        animate={{ opacity: 1 }}
-        transition={{ delay: RETURN / 60, duration: 0 }}
-      >
-        <Vinyl id={card.id} art={card.clip?.artworkUrl} turn={turn} />
-        {/* The text is on the record, but it does not turn with it. The sizes follow the record. */}
-        <div className="absolute inset-0 text-center leading-tight text-balance [text-shadow:0_1px_3px_#000,0_0_14px_#000]">
-          <div className="absolute inset-x-[20%] top-[5%] flex h-[19%] flex-col justify-end text-[max(0.75rem,3.4cqw)] text-paper/80">
-            <p className="tabular-nums">{[card.year || '', length(card.durationSec)].filter(Boolean).join('   ')}</p>
-            {likedLabel(card) && <p className="truncate font-semibold text-paper">{likedLabel(card)}</p>}
-            {card.album && <p className="truncate">{card.album}</p>}
-          </div>
-          <div className="absolute inset-x-[15%] top-[76%]">
-            <h1 className={`line-clamp-2 font-bold tracking-tight wrap-anywhere ${card.title.length > 24 ? 'text-[max(0.95rem,4.6cqw)]' : 'text-[max(1.25rem,6.6cqw)]'}`}>{card.title}</h1>
-            <p className="mx-auto mt-[0.8cqw] max-w-[74%] truncate text-[max(0.9rem,4.2cqw)] font-medium">{card.artist}</p>
-          </div>
-        </div>
-        <span className="absolute inset-0 grid place-items-center *:[grid-area:1/1]">
-          {(['remove', 'keep', 'later'] as const).map((d) => (
-            <Stamp key={d} decision={d} x={x} y={y} fixed={leave?.decision} />
-          ))}
-        </span>
-        {/* The waiting record is dark, so its text does not show at the edge of the top one. */}
-        <motion.div className="pointer-events-none absolute inset-0 rounded-full bg-ink/80" style={{ opacity: depth }} />
+      <motion.div className="absolute inset-0" initial={waits ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ delay: waits ? RETURN / 60 : 0, duration: 0 }}>
+        <motion.span className="absolute inset-0 rounded-full shadow-record" style={{ opacity: shade }} />
+        <Vinyl id={card.id} art={card.clip?.artworkUrl} colour={card.clip?.colour} turn={turn} />
       </motion.div>
-    </motion.article>
+    </motion.div>
   )
 }
-
-/** Other versions of the same song. */
-export const Related = ({ card }: { card: Card }) => (
-  <ul className="grid grid-cols-[minmax(0,1fr)] gap-1 text-sm">
-    {card.related.map((r) => (
-      <li key={r.id} className="flex items-center gap-3">
-        <Button
-          kind="bare"
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-white/12"
-          onClick={() => sound.toggle(r)}
-          aria-label={`Play or pause ${r.title} by ${r.artist}`}
-        >
-          <Icon name="play" />
-        </Button>
-        <span className="min-w-0 leading-snug">
-          <span className="block truncate text-paper/75">You also have</span>
-          <span className="block truncate">
-            {r.title} by {r.artist}, {[r.album, length(r.durationSec)].filter(Boolean).join(', ')}
-          </span>
-        </span>
-      </li>
-    ))}
-  </ul>
-)

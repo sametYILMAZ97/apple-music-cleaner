@@ -66,6 +66,18 @@ export function replay(songIds: string[], rows: DecisionRow[]) {
   const last = new Map(valid.map((r) => [r.songId, r]))
   const open = songIds.filter((id) => !last.has(id))
   const later = valid.filter((r) => r.decision === 'later' && last.get(r.songId) === r).map((r) => r.songId)
-  const removed = [...last.values()].filter((r) => r.decision === 'remove').length
-  return { queue: [...open, ...later], removed, done: songIds.length - open.length - later.length, lastRow: valid.at(-1) }
+  /** Kept and removed songs in the order they were thrown. Only the last row of a song counts. */
+  const thrown = valid.filter((r) => r.decision !== 'later' && last.get(r.songId) === r)
+  const ids = (decision: Decision) => thrown.filter((r) => r.decision === decision).map((r) => r.songId)
+  const removedIds = ids('remove')
+  return {
+    queue: [...open, ...later],
+    removed: removedIds.length,
+    done: songIds.length - open.length - later.length,
+    lastRow: valid.at(-1),
+    removedIds,
+    keptIds: ids('keep'),
+    /** What was decided, in this order. A "later" song gets its place when it comes back, so no mark ever moves. */
+    marks: thrown.map((r) => r.decision as 'keep' | 'remove'),
+  }
 }

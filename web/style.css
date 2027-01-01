@@ -1,43 +1,83 @@
 @import 'tailwindcss';
-/* Headings and numbers. The text stays in the font of the system. */
-@import '@fontsource-variable/bricolage-grotesque/wght.css';
+/* Words and poster numerals. The file with both axes: weight 200 to 800, width 75 to 100. */
+@import '@fontsource-variable/bricolage-grotesque/standard.css';
+
+/* The colour of one song, from its cover. Registered as a colour, so it can change over 400 ms. */
+@property --song {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #d9c9a3;
+}
+
+:root {
+  /* Colours. Each one has one meaning. */
+  --paper: #f1ece1; /* the body: the band, the row of controls, every zone with no meaning of its own */
+  --ink: #15140f; /* text, numerals, rules, the main action, the chosen place of a choice, the display */
+  --face: #fffefa; /* the face of every control and key cap */
+  --red: #ec4526; /* removed, marked, delete. Nothing else is red. All text on it is full ink. */
+  --blue: #2340e0; /* kept, keep. Nothing else is blue. */
+  --grey: #6a655b; /* second text on paper and on the face of a control. A zone sets its own, see .zone. */
+  --warn: #b3260a; /* warning text and the warning sign. Only text, never a fill. */
+  --soft: rgb(21 20 15 / 0.78); /* second text on a tint or on a shade */
+  --hair: rgb(21 20 15 / 0.16); /* fine lines between rows */
+  --edge: rgb(21 20 15 / 0.4); /* the line around a control */
+  /* The zone of a song: its colour mixed into the paper, so the largest field is always calm and light. */
+  --tint: color-mix(in oklab, var(--song) 34%, var(--paper));
+
+  /* The one control: one height for all of them. */
+  --h: 44px;
+}
+/* On a low window all controls get lower together. */
+@media (max-height: 800px) {
+  :root { --h: 40px; }
+}
+@media (max-height: 700px) {
+  :root { --h: 36px; }
+}
+/* A finger needs more than a pointer. */
+@media (hover: none) {
+  :root { --h: 48px; }
+}
+/* The tint is worked out again wherever a song gives its colour. */
+[style*='--song'] {
+  --tint: color-mix(in oklab, var(--song) 34%, var(--paper));
+  transition: --song 400ms ease-out;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-face: var(--face);
+  --color-red: var(--red);
+  --color-blue: var(--blue);
+  --color-grey: var(--grey);
+  --color-warn: var(--warn);
+  --color-soft: var(--soft);
+  --color-hair: var(--hair);
+  --color-edge: var(--edge);
+  --color-tint: var(--tint);
+}
 
 @theme {
-  --color-ink: #000;
-  /* The room: a shop at night. */
-  --color-room: #0b0908;
-  --color-sleeve: #181513;
-  --color-raised: #2a2623;
-  --color-line: #ffffff21;
-  --color-paper: #f7f6f4;
-  --color-muted: #a6a6b0;
-  --color-keep: #5ee690;
-  --color-remove: #ff7580;
-  --color-later: #b0b9ff;
-  --color-warn: #ffd28a;
-  --font-sans: system-ui, sans-serif;
-  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
-  --animate-bar: bar 900ms ease-in-out infinite alternate;
-  --animate-turn: turn 4s linear infinite;
+  /* Three faces, each with one job. Display: words and poster numerals. Measure: every measured number. Sans: explaining text. */
+  --font-display: 'Bricolage Grotesque Variable', 'Helvetica Neue', sans-serif;
+  /* DIN Alternate is on every Mac. Elsewhere the numbers fall back to the display face at 80 % width, see .measure. */
+  --font-measure: 'DIN Alternate', 'DIN Condensed', 'Bricolage Grotesque Variable', sans-serif;
+  --font-sans: system-ui, -apple-system, 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
 
-  @keyframes bar {
-    from { transform: scaleY(0.25); }
-  }
-  @keyframes turn {
-    to { transform: rotate(1turn); }
-  }
+  /* Corners: a control, a key cap (also the chosen place, the note tag, the display), a small cover. Zones have none. */
+  --radius-ctl: 8px;
+  --radius-key: 5px;
+  --radius-art: 4px;
+
+  /* Shadows: only on objects. */
+  --shadow-ctl: 0 1px 0 rgb(21 20 15 / 0.16);
+  --shadow-key: 0 2px 0 rgb(21 20 15 / 0.45), inset 0 1px 0 #fff;
+  --shadow-record: 0 2px 3px rgb(40 28 6 / 0.5), 0 16px 24px -4px rgb(60 42 10 / 0.34), 0 46px 70px -10px rgb(70 48 12 / 0.3);
 }
 
-/* Low windows and small phones. */
-@custom-variant short (@media (max-height: 46rem));
-@custom-variant touch (@media (hover: none));
-
-/* A record. The pictures come from pictures.ts. */
-@utility vinyl {
-  border-radius: 50%;
-  background: var(--shine, none) center / cover, var(--grooves, none) center / cover, #0b0b0c;
-}
-/* The same in two layers, for a record that turns below a light that does not. */
+/* A record, in two layers: the disc turns below a light that does not. The pictures come from pictures.ts. */
 @utility grooves {
   border-radius: 50%;
   background: var(--grooves, none) center / cover, #0b0b0c;
@@ -47,20 +87,12 @@
   background: var(--shine, none) center / cover;
 }
 
-/* A panel that lies on the counter: a little lighter than the room, with light on its upper edge. */
-@utility panel {
-  border-radius: var(--radius-3xl);
-  background: linear-gradient(#ffffff0d, #ffffff05), var(--color-sleeve);
-  box-shadow: inset 0 1px 0 #ffffff14, 0 10px 30px #0006;
-}
-
 @layer base {
   :root {
-    color-scheme: dark;
+    color-scheme: light;
     interpolate-size: allow-keywords;
-    /* A warm lamp above the counter. On the root, so the coloured light of the swipe screen can lie on top of it. */
-    background: radial-gradient(120% 75% at 50% -10%, #2a1f17, #130f0c 45%, var(--color-room) 80%) fixed, var(--color-room);
-    color: var(--color-paper);
+    background: var(--paper);
+    color: var(--ink);
   }
   html,
   body {
@@ -68,22 +100,652 @@
     overscroll-behavior: none;
     touch-action: manipulation;
   }
-  body { overflow-x: hidden; }
+  body {
+    overflow-x: hidden;
+    font: 400 14px/1.4 var(--font-sans);
+    font-variant-numeric: lining-nums tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
   h1,
   h2 {
     font-family: var(--font-display);
   }
   button { cursor: pointer; touch-action: manipulation; }
   button:disabled { cursor: default; }
-  :focus-visible { outline: 3px solid var(--color-later); outline-offset: 3px; }
-  details::details-content {
-    block-size: 0;
-    overflow: clip;
-    overflow-clip-margin: 6px;
-    transition: block-size 300ms ease-out, content-visibility 300ms allow-discrete;
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+}
+
+@layer components {
+  /* ---- Type ---- */
+
+  /* A poster numeral: the count of a zone. The size comes from its place. */
+  .num {
+    display: block;
+    width: fit-content;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-stretch: 82%;
+    /* A poster numeral has its own widths: a 1 is narrow. Only numbers in columns are all equally wide. */
+    font-variant-numeric: lining-nums;
+    line-height: 0.78;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
   }
-  details[open]::details-content { block-size: auto; }
+  /* A song title, and a headline as big as one. The size comes from its place. */
+  .poster {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-stretch: 96%;
+    font-variant-numeric: lining-nums;
+    line-height: 0.88;
+    letter-spacing: -0.03em;
+  }
+  /* The head of a zone or a section. */
+  .head {
+    font: 800 26px/1.05 var(--font-display);
+    font-stretch: 92%;
+    letter-spacing: -0.02em;
+  }
+  /* A measured number: a time, a length, a year, a count in a table, on a scale, in the band. */
+  .measure {
+    font-family: var(--font-measure);
+    font-weight: 700;
+    /* Only the fallback face has a width axis. */
+    font-stretch: 80%;
+    line-height: 1;
+    letter-spacing: 0;
+  }
+  /* Explaining text and table labels. */
+  .small { font: 400 13px/1.38 var(--font-sans); }
+  /* The caption above a group of controls. */
+  .caption { font: 600 13px/1 var(--font-sans); white-space: nowrap; }
+  /* The same, followed by a hair line up to the end of its group. */
+  .caption.rule { display: flex; align-items: center; gap: 8px; height: 16px; }
+  .caption.rule::after { content: ''; flex: 1; height: 1px; background: var(--hair); }
+  /* Second text. Grey on paper; a zone gives it the colour that can be read there. */
+  .quiet { color: var(--grey); }
+  /* A warning line: the sign, then the text. */
+  .warn { display: flex; gap: 7px; color: var(--warn); }
+  .warn > svg { flex: none; margin-top: 1px; }
+  /* A small cover. */
+  .art {
+    display: block;
+    flex: none;
+    overflow: hidden;
+    border-radius: var(--radius-art);
+    box-shadow: 0 0 0 1px rgb(21 20 15 / 0.3);
+    object-fit: cover;
+  }
+
+  /* ---- The control: buttons, fields, menus, choices and switches are this one object ---- */
+
+  .ctl {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: var(--h);
+    min-width: 0;
+    padding: 0 10px 0 14px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-ctl);
+    background: var(--face);
+    box-shadow: var(--shadow-ctl);
+    color: var(--ink);
+    font: 600 15px/1 var(--font-display);
+    text-align: left;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: translate 120ms, box-shadow 120ms, border-color 120ms, background-color 120ms;
+    /* A control has a white face in every zone. */
+    --grey: #6a655b;
+    --warn: #b3260a;
+  }
+  /* An arrow or a key cap sits at the right end. */
+  .ctl > .end,
+  .ctl > .key { margin-left: auto; }
+  .ctl > svg { flex: none; }
+  .ctl.sq { flex: none; justify-content: center; width: var(--h); padding: 0; }
+  .ctl.wide { display: flex; width: 100%; }
+  .ctl.ink { border-color: var(--ink); background: var(--ink); color: #fff; }
+  .ctl.red { border-color: var(--ink); background: var(--red); }
+  .ctl.blue { border-color: var(--ink); background: var(--blue); color: #fff; }
+  /* The label inside a field or a menu. */
+  .ctl .lab { color: var(--grey); font-weight: 500; }
+  /* The blue check in front of "Keep" in the list. */
+  .ctl .sign { color: var(--blue); }
+
+  /* Hover. Also shown while the record leans to the decision of this control. */
+  .ctl.hover { border-color: var(--ink); box-shadow: 0 2px 0 rgb(21 20 15 / 0.3); translate: 0 -1px; }
+  @media (hover: hover) {
+    .ctl:hover { border-color: var(--ink); box-shadow: 0 2px 0 rgb(21 20 15 / 0.3); translate: 0 -1px; }
+  }
+  /* Pressed. Also shown for 120 ms after the key of this control. The red form keeps its red: a darker one could not carry ink text. */
+  .ctl:active,
+  .ctl.pressed {
+    border-color: var(--ink);
+    background: #efe9dc;
+    box-shadow: inset 0 1px 2px rgb(21 20 15 / 0.25);
+    translate: 0 1px;
+    transition-duration: 60ms;
+  }
+  .ctl.ink:active, .ctl.ink.pressed { background: #33312a; }
+  .ctl.red:active, .ctl.red.pressed { background: var(--red); }
+  .ctl.blue:active, .ctl.blue.pressed { background: #1b31b8; }
+  /* Focus from the keyboard. The ring stands around the whole control, also when the focus is on a part inside it. */
+  .ctl:focus-visible,
+  .ctl:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .ctl :focus-visible { outline: none; }
+  /* Off. */
+  .ctl:disabled,
+  .ctl.off {
+    border-color: var(--hair);
+    background: transparent;
+    box-shadow: none;
+    color: rgb(21 20 15 / 0.5);
+    translate: none;
+    pointer-events: none;
+  }
+  .ctl.ink:disabled, .ctl.ink.off { border-color: transparent; background: rgb(21 20 15 / 0.12); }
+  .ctl:disabled .key, .ctl.off .key { border-color: var(--hair); background: transparent; box-shadow: none; color: inherit; }
+  .ctl:disabled .sign, .ctl.off .sign { color: inherit; }
   @media (prefers-reduced-motion: reduce) {
-    details::details-content { transition: none; }
+    /* Hover and pressed stay, the move of 1 px does not. */
+    .ctl { translate: none !important; transition: none; }
+  }
+
+  /* A key cap. It is white on every control, also on red, blue and ink. */
+  .key {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid rgb(21 20 15 / 0.5);
+    border-radius: var(--radius-key);
+    background: linear-gradient(#fff, #f1eee7);
+    box-shadow: var(--shadow-key);
+    color: var(--ink);
+    font: 600 12px/1 var(--font-sans);
+    translate: 0 -1px;
+  }
+  /* A phone has no keys. */
+  @media (hover: none) {
+    .ctl > .key { display: none; }
+  }
+
+  /* A choice between some places, and a switch (a choice with the places Off and On). The label stands inside. */
+  .ctl.pick { gap: 0; padding: 0 3px 0 14px; }
+  .ctl.pick .lab { overflow: hidden; margin-right: auto; padding-right: 12px; color: inherit; font-weight: 600; }
+  .ctl.pick .opt {
+    position: relative;
+    display: grid;
+    align-self: stretch;
+    place-items: center;
+    min-width: 42px;
+    margin: 3px 0;
+    padding: 0 9px;
+    border-radius: var(--radius-key);
+    color: var(--grey);
+    cursor: pointer;
+  }
+  .ctl.pick .opt > :not(.plate, input) { position: relative; }
+  /* A hair line between two places that are not chosen. */
+  .ctl.pick .opt + .opt:not(.on)::before { content: ''; position: absolute; top: 7px; bottom: 7px; left: 0; width: 1px; background: var(--hair); }
+  .ctl.pick .opt.on + .opt::before { display: none; }
+  .ctl.pick .opt.on { color: #fff; }
+  /* The ink plate under the chosen place. It slides to a new place. */
+  .ctl.pick .plate { position: absolute; inset: 0; border-radius: var(--radius-key); background: var(--ink); }
+  /* Allow deleting: "On" is red, with ink text and an ink line inside. */
+  .ctl.pick .opt.on.risk { color: var(--ink); }
+  .ctl.pick .opt.risk .plate { background: var(--red); box-shadow: inset 0 0 0 1px var(--ink); }
+  /* A choice that is off keeps its chosen place visible. */
+  .ctl.pick:disabled .lab, .ctl.pick.off .lab { color: rgb(21 20 15 / 0.5); }
+
+  /* A field to type in: the same object, with a shade at its upper edge. */
+  .ctl.field { box-shadow: inset 0 1px 2px rgb(21 20 15 / 0.16); font-weight: 500; cursor: text; user-select: auto; }
+  .ctl.field:hover { box-shadow: inset 0 1px 2px rgb(21 20 15 / 0.16); }
+  .ctl.field input { flex: 1; align-self: stretch; min-width: 0; background: none; font: inherit; color: inherit; }
+  /* The arrow that a browser draws for a list of names. The list opens while I type. */
+  .ctl.field input::-webkit-calendar-picker-indicator { display: none !important; }
+  .ctl.field input::placeholder { color: var(--grey); opacity: 1; }
+  .ctl.field.off { box-shadow: none; }
+  /* A menu: the label, the value, an arrow down. The real select lies over all of it and cannot be seen. */
+  .ctl.menu select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+  .ctl.menu .val { overflow: hidden; min-width: 0; }
+
+  /* ---- The display: a small dark plate for the one thing that is measured right now ---- */
+
+  .disp {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 9px;
+    height: 34px;
+    min-width: 0;
+    padding: 0 12px 0 10px;
+    border-radius: var(--radius-key);
+    background: var(--ink);
+    color: var(--paper);
+    font: 600 14px/1 var(--font-display);
+    white-space: nowrap;
+  }
+  .disp .t { overflow: hidden; min-width: 0; }
+  .disp b { font: 700 24px/1 var(--font-measure); font-stretch: 80%; letter-spacing: 0.01em; translate: 0 1px; }
+  .disp .len { margin-left: -3px; color: rgb(241 236 225 / 0.72); font: 700 16px/1 var(--font-measure); font-stretch: 80%; translate: 0 2px; }
+  .disp .q { color: rgb(241 236 225 / 0.72); font: 400 13px/1 var(--font-sans); }
+
+  /* ---- The page and its zones ---- */
+
+  /*
+   * One page fills the window and never scrolls sideways. `--w` is the width of every control of the swipe row
+   * and of the back control; a side zone is 24 px wider, so the lines of the zones go down through the row of controls.
+   * Row 1 is the band, row 2 the notices (no height without one), then the zones in their order.
+   */
+  .page {
+    --w: clamp(150px, calc((100vw - 120px) / 7), 256px);
+    --side: calc(var(--w) + 24px);
+    --pad: clamp(22px, 2vw, 36px);
+    display: grid;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--paper);
+    color: var(--ink);
+    grid-template: 56px auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .page.swipe { grid-template: 56px auto minmax(0, 1fr) auto / var(--side) minmax(0, 1fr) var(--side); }
+  /* The upper row takes the room that is left. In a very low window it keeps the height its text needs, and the page scrolls. */
+  .page.start { overflow: visible; grid-template: 56px auto minmax(max(225px, var(--need, 0px)), 1fr) auto / var(--side) minmax(0, 41fr) minmax(0, 59fr); }
+  .page.list { --pad: clamp(20px, 1.9vw, 34px); grid-template: 56px auto minmax(0, 1fr) / var(--side) minmax(0, 1fr) clamp(316px, 25vw, 430px); }
+  .page.result { --pad: clamp(22px, 2.2vw, 40px); grid-template: 56px auto minmax(0, 1fr) / minmax(0, 57fr) minmax(0, 43fr); }
+  .page > .band { grid-area: 1 / 1 / 2 / -1; }
+  .page > .strips { grid-area: 2 / 1 / 3 / -1; }
+  /* The start page: the red zone goes from the band to the floor of the window, and a notice starts at its right edge. */
+  .page.start > .side { grid-area: 2 / 1 / -1 / 2; }
+  .page.start > .strips { grid-column: 2 / -1; }
+  @media (max-height: 800px) {
+    .page.start { --pad: 18px; }
+  }
+  @media (max-height: 700px) {
+    .page.start { --pad: 16px; }
+  }
+
+  /* A zone is one flat colour with one meaning. No corners, no shadow, no frame: it is not a card. */
+  .zone { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  /* Second text and warnings take the colour that can be read on the zone. All text on red is full ink. */
+  .zone.red { background: var(--red); --grey: var(--ink); --warn: var(--ink); }
+  .zone.blue { background: var(--blue); color: #fff; --grey: rgb(255 255 255 / 0.82); --warn: #fff; }
+  .zone.tint,
+  .on-tint { background: var(--tint); --grey: var(--soft); --warn: var(--ink); }
+  .zone.blue :focus-visible { outline-color: #fff; }
+  /* An off control keeps 60 % of the text colour of its zone. */
+  .zone.red .ctl:disabled, .zone.red .ctl.off { border-color: rgb(21 20 15 / 0.3); color: rgb(21 20 15 / 0.6); }
+  .zone.blue .ctl:disabled, .zone.blue .ctl.off { border-color: rgb(255 255 255 / 0.4); color: rgb(255 255 255 / 0.6); }
+
+  /* The side zone: the numeral, the head, one small line, a control, then the picture. The same on every page. */
+  .side { display: flex; flex-direction: column; padding: 0 12px; }
+  .side.red { border-right: 1px solid var(--ink); }
+  .side.blue { border-left: 1px solid var(--ink); }
+  .side > .num { margin: 22px 0 0 -3px; font-size: clamp(64px, 5.6vw, 104px); }
+  /* A count of five digits. */
+  .side.many > .num { font-size: clamp(52px, 4.6vw, 88px); }
+  .side > .head { margin-top: 12px; }
+  .side > .small { margin-top: 4px; color: var(--grey); text-wrap: balance; }
+  .side > .ctl { flex: none; margin-top: 14px; }
+  /* The picture fills the rest. The heap starts 30 px below the control and goes from wall to wall, so no piece can touch the control. */
+  .side > .fill { position: relative; flex: 1; min-height: 0; }
+  .side.red > .fill { margin: 30px -12px 0; }
+  .side.blue > .fill { margin: 24px 0 16px; }
+
+  /* ---- The band at the top of every page ---- */
+
+  .band {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    height: 56px;
+    min-width: 0;
+    padding: 0 20px 0 12px;
+    border-bottom: 1px solid var(--ink);
+    background: var(--paper);
+  }
+  /* The back control is as wide as every control of the swipe row, so the name starts 12 px after the line of the red zone. */
+  .band > .back { flex: none; width: var(--w); margin-right: 2px; }
+  .name { font: 800 22px/1 var(--font-display); font-stretch: 92%; letter-spacing: -0.02em; word-spacing: 0.07em; white-space: nowrap; }
+  .name .k { color: var(--blue); }
+  .name .r { color: var(--red); }
+  /* After a back control the name is followed by a hair line. */
+  .band > .back + .name { align-self: stretch; padding-right: 22px; line-height: 57px; border-right: 1px solid var(--hair); }
+  .band > .right { margin-left: auto; white-space: nowrap; }
+  .band .disp { flex: 0 1 auto; max-width: 46vw; }
+
+  /* ---- The strip: the one place for every notice and every error, right under the band ---- */
+
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: calc(var(--h) + 16px);
+    padding: 8px 20px 8px 12px;
+    border-bottom: 1px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+    font: 600 15px/1.3 var(--font-display);
+    --grey: #6a655b;
+    --warn: #b3260a;
+  }
+  .strip > svg { flex: none; color: var(--warn); }
+  .strip > p { flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
+  .strip .ctl { flex: none; }
+  /* In a small window the controls stand below the text. */
+  @media (max-width: 767px) {
+    .strip { flex-wrap: wrap; }
+    .strip > p { flex-basis: calc(100% - 40px); }
+  }
+
+  /* ---- The sheet: the one object for a question or a help text over the page ---- */
+
+  /* The veil is the dialog itself, so it can fade. */
+  .veil {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 20px;
+    overflow: auto;
+    border: 0;
+    background: rgb(21 20 15 / 0.6);
+  }
+  .veil::backdrop { background: none; }
+  .veil:focus-visible { outline: none; }
+  .sheet {
+    display: grid;
+    gap: 14px;
+    width: min(440px, 100%);
+    padding: 24px;
+    border: 1px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 15px/1.4 var(--font-sans);
+    text-wrap: pretty;
+    --grey: #6a655b;
+    --warn: #b3260a;
+  }
+  .sheet > .head { text-wrap: balance; }
+  .sheet .warn { gap: 8px; font-weight: 600; }
+  .sheet .warn > svg { margin-top: 3px; }
+  /* A list in a sheet: ruled rows, the count in the measuring face. */
+  .sheet ul { border-top: 2px solid var(--ink); }
+  .sheet li { padding: 8px 0; border-bottom: 1px solid var(--hair); font: 600 15px/1.25 var(--font-display); }
+  .sheet li b { margin-right: 4px; font: 700 17px/1 var(--font-measure); font-stretch: 80%; }
+  /* The controls at the lower edge: two of equal width, the main one at the right. */
+  .sheet > .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+  .sheet > .two:has(> :only-child) { grid-template-columns: 1fr; }
+  @media (max-width: 439px) {
+    .sheet > .two { grid-template-columns: 1fr; }
+  }
+
+  /* ---- Ruled rows ---- */
+
+  /* A ruled table: 2 px of ink above the first row, a hair line below each row. `ink`: ink lines, for the facts of a song. */
+  .ruled { border-top: 2px solid var(--ink); }
+  .ruled > * { border-bottom: 1px solid var(--hair); }
+  .ruled.ink > * { border-bottom-color: var(--ink); }
+  /* A fact: its label, then its value. Long values wrap, long words break. */
+  .fact { display: grid; grid-template-columns: var(--label, 70px) minmax(0, 1fr); align-items: baseline; padding: clamp(6px, 1.25cqh, 10px) 0; }
+  .fact dt { color: var(--grey); font: 400 13px/1.2 var(--font-sans); }
+  .fact dd { font: 700 17px/1.2 var(--font-display); overflow-wrap: anywhere; text-wrap: balance; }
+  .fact dd.measure { font: 700 18px/1.13 var(--font-measure); font-stretch: 80%; }
+  .fact.alert dt, .fact.alert dd { color: var(--warn); }
+  /* The value at the right end. */
+  .ruled.right { border-top-width: 1px; }
+  .ruled.right .fact { grid-template-columns: minmax(64px, 1fr) auto; column-gap: 12px; padding: clamp(7px, 1.2vh, 10px) 0; }
+  .ruled.right .fact dd { font-size: 16px; text-align: right; }
+
+  /* ---- Rulers ---- */
+
+  /* The ruler of a round: one place for each song. Kept goes up from the base line, removed goes down. */
+  .ruler-round { position: relative; display: flex; height: 30px; min-width: 0; }
+  .ruler-round::before { content: ''; position: absolute; top: 50%; right: 0; left: 0; height: 1px; margin-top: -0.5px; background: rgb(21 20 15 / 0.34); }
+  .ruler-round i { position: relative; flex: 1 1 0; min-width: 0; }
+  .ruler-round i::after { content: ''; position: absolute; left: 0; width: 3px; }
+  .ruler-round .keep::after { bottom: 50%; height: 44%; background: var(--blue); transform-origin: bottom; }
+  .ruler-round .remove::after { top: 50%; height: 44%; background: var(--red); transform-origin: top; }
+  .ruler-round .now::after { top: 0; height: 100%; background: var(--ink); }
+  .ruler-round .now::before { content: ''; position: absolute; top: -6px; left: -3.5px; border: 5px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
+  .ruler-round .come::after { top: calc(50% - 3.5px); left: 1px; width: 1px; height: 7px; background: rgb(21 20 15 / 0.5); }
+  /* A new mark grows from the base line. */
+  .ruler-round .fresh::after { animation: grow 200ms ease-out backwards; animation-delay: var(--wait, 0ms); }
+
+  /* A count ruler: one mark for each record, at one fixed step from the floor. It stands in the margin of the song zone. */
+  .ruler-count { position: absolute; bottom: 0; z-index: 2; width: 44px; pointer-events: none; }
+  .ruler-count.left { left: 0; }
+  .ruler-count.right { right: 0; }
+  .ruler-count i { position: absolute; width: 6px; height: 1px; background: var(--ink); }
+  .ruler-count.left i { left: 0; transform-origin: left; }
+  .ruler-count.right i { right: 0; transform-origin: right; }
+  .ruler-count i.five { width: 11px; }
+  .ruler-count i.ten { width: 15px; }
+  .ruler-count i.fresh { animation: grow-wide 200ms ease-out; }
+  .ruler-count b { position: absolute; font: 700 12px/1 var(--font-measure); font-stretch: 80%; translate: 0 50%; }
+  .ruler-count.left b { left: 19px; }
+  .ruler-count.right b { right: 19px; }
+  @media (max-width: 1279px) {
+    .ruler-count { display: none; }
+  }
+
+  /* The time of a song as a scale: a base line, marks below it, numbers below the marks. */
+  .ruler-time { position: relative; height: 46px; }
+  .ruler-time::before { content: ''; position: absolute; top: 20px; right: 0; left: 0; height: 1px; background: var(--ink); }
+  .ruler-time i { position: absolute; top: 20px; width: 1px; height: 4px; background: var(--ink); opacity: 0.7; }
+  .ruler-time i.mid { height: 7px; opacity: 1; }
+  .ruler-time i.big { height: 11px; opacity: 1; }
+  .ruler-time em { position: absolute; top: 33px; font: 700 12.5px/1 var(--font-measure); font-stretch: 80%; font-style: normal; translate: -50% 0; }
+  .ruler-time em.first { translate: 0 0; }
+  .ruler-time em.last { translate: -100% 0; }
+  /* The heard part: an ink band above the base line. */
+  .ruler-time .heard { position: absolute; top: 8px; height: 12px; background: var(--ink); }
+  /* The place now: a line with a triangle on top. */
+  .ruler-time .at { position: absolute; top: 0; width: 2px; height: 31px; margin-left: -1px; background: var(--ink); }
+  .ruler-time .at::before { content: ''; position: absolute; top: -2px; left: -5px; border: 6px solid transparent; border-top: 8px solid var(--ink); border-bottom: 0; }
+  /* Where Music starts: an open square on its corner. A fact of the app, not a reading. */
+  .ruler-time .start { position: absolute; top: 9px; width: 10px; height: 10px; margin-left: -5px; border: 1.5px solid var(--ink); rotate: 45deg; }
+
+  @keyframes grow {
+    from { transform: scaleY(0); }
+  }
+  @keyframes grow-wide {
+    from { transform: scaleX(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [style*='--song'] { transition: none; }
+    .ruler-round .fresh::after, .ruler-count i.fresh { animation: none; }
+  }
+
+  /* ---- A window from 1,024 to 1,279 px wide: the same zones ---- */
+
+  @media (max-width: 1279px) {
+    /* Swipe: the row of controls takes two lines, so a control may be wider. */
+    .page.swipe { --w: clamp(150px, calc((100vw - 104px) / 5), 190px); }
+    /* Start: the page may scroll down. The red zone stays in place over the whole height of the window, the band starts at its right edge. */
+    .page.start { height: auto; min-height: 100vh; grid-template-rows: 56px auto minmax(300px, 1fr) auto; }
+    .page.start > .side { position: sticky; top: 0; align-self: start; height: 100vh; grid-row: 1 / -1; }
+    .page.start > .band { grid-column: 2 / -1; }
+  }
+
+  /* ---- Under 1,024 px, and on a phone: one column ---- */
+
+  @media (max-width: 1023px) {
+    .page.page { height: auto; min-height: 100dvh; overflow: visible; grid-template: 56px auto / minmax(0, 1fr); align-content: start; }
+    /* Swipe fills the screen: the band, the notices, the ruler of the round, the song (it takes the rest), then the time and the controls. */
+    .page.swipe { height: 100dvh; overflow: hidden; grid-template-rows: 56px auto auto minmax(0, 1fr); }
+    .page.page > .band,
+    .page.page > .strips { grid-column: 1; }
+    .band { gap: 12px; padding: 0 12px; }
+    /* The back control is a square, and the name gives its room to the count. */
+    .band > .back { justify-content: center; width: var(--h); margin: 0; padding: 0; }
+    .band > .back > span, .band > .back > .key { display: none; }
+    .band > .back + .name { display: none; }
+    /* A side zone is a strip: the numeral, its head and its line side by side. No picture. */
+    .page.page > .side { position: static; grid-area: auto; flex-flow: row wrap; align-items: center; gap: 4px 12px; height: auto; min-height: 72px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--ink); }
+    .side > .num, .side.many > .num { margin: 0; font-size: 44px; }
+    .side > .head, .side > .small, .side > .ctl { margin: 0; }
+    .side > .ctl { width: auto; margin-left: auto; }
+    .side > .fill { display: none; }
+    .page.swipe > .side { display: none; }
+    /* On the list the strip is higher and keeps its heap. */
+    @media (max-width: 639px) {
+      .page.list > .side > .small { display: none; }
+    }
+    .page.page.list > .side { flex-wrap: nowrap; min-height: 120px; }
+    .page.list > .side > .fill { display: block; align-self: stretch; margin: -8px -12px -8px 0; }
+  }
+
+  /* ==== The swipe page. All its classes start with sw- ==== */
+
+  /* ---- The band ---- */
+  .sw-where { display: flex; align-items: baseline; gap: 7px; font: 500 17px/1 var(--font-display); white-space: nowrap; }
+  .sw-where b { font: 700 30px/1 var(--font-measure); font-stretch: 80%; }
+
+  /* ---- The song: its text on the left, the record on the right, its time below both ---- */
+  .sw-song { container-type: size; }
+  /* One column that can never get wider than the zone, whatever stands in it. */
+  .sw-in { --px: clamp(46px, 3.3vw, 62px); position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); padding: 0 var(--px); }
+  /* A count of three digits needs 8 px more beside the ruler. */
+  .sw-in.wide { --px: clamp(54px, calc(3.3vw + 8px), 70px); }
+  .sw-spread {
+    --D: clamp(340px, min(100cqh - 164px, 54cqw), 760px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--D);
+    align-items: center;
+    column-gap: clamp(26px, 2.8vw, 56px);
+    min-height: 0;
+  }
+  /* The record may leave its place, so it is above the text, the rulers and the time. */
+  .sw-disc { position: relative; z-index: 3; grid-column: 2; }
+  .sw-spot { position: relative; width: var(--D); height: var(--D); }
+
+  .sw-text { display: flex; flex-direction: column; min-width: 0; height: var(--D); }
+  .sw-tag { flex: none; align-self: flex-start; height: 26px; padding: 0 10px; border-radius: var(--radius-key); background: var(--ink); color: var(--tint); font: 600 13.5px/26px var(--font-display); white-space: nowrap; }
+  .sw-text h1 { flex: none; margin: 14px 0 0 -2px; font-size: 84px; text-wrap: balance; }
+  .sw-by { flex: none; margin: clamp(8px, 1.4cqh, 14px) 0 12px; font: 700 clamp(21px, 1.85vw, 32px)/1.1 var(--font-display); font-stretch: 94%; letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
+  /* What the title does not need stays free above the facts. */
+  .sw-more { flex: none; margin-top: auto; }
+  .sw-also-head { padding-top: clamp(7px, 1.3cqh, 10px); color: var(--grey); font: 400 13px/1 var(--font-sans); }
+  .sw-also { display: grid; grid-template-columns: var(--h) minmax(0, 1fr) var(--h); align-items: center; column-gap: 12px; padding: clamp(6px, 1.1cqh, 9px) 0; border-bottom: 1px solid var(--ink); }
+  .sw-also.bare { grid-template-columns: minmax(0, 1fr) var(--h); }
+  .sw-also .art { width: var(--h); height: var(--h); }
+  .sw-also p { min-width: 0; color: var(--grey); font: 400 13px/1.3 var(--font-sans); overflow-wrap: anywhere; text-wrap: balance; }
+  .sw-also b { display: block; color: var(--ink); font: 700 15px/1.2 var(--font-display); }
+  .sw-rest { padding-top: 8px; color: var(--grey); font: 400 13px/1 var(--font-sans); }
+  .sw-more .short { display: none; }
+  /* The title would get too small: one other version in one line, and the count of the rest. */
+  :is([data-fit='tight'], [data-fit='least']) {
+    .sw-also-head, .sw-also .long, .sw-also + .sw-also, .sw-rest.long { display: none; }
+    .sw-also { grid-template-columns: 28px minmax(0, 1fr) var(--h); padding: 5px 0; }
+    .sw-also.bare { grid-template-columns: minmax(0, 1fr) var(--h); }
+    .sw-also .art { width: 28px; height: 28px; }
+    .sw-also b, .sw-also .short { display: inline; }
+    .sw-rest.short { display: block; }
+  }
+  /* The last step: year and length share one row. */
+  [data-fit='least'] .ruled { display: flex; flex-wrap: wrap; column-gap: 16px; }
+  [data-fit='least'] .fact { flex: 1 0 calc(50% - 8px); }
+  [data-fit='least'] .fact:has(dd:not(.measure)) { flex-basis: 100%; }
+  [data-fit='least'] .fact:has(dd.measure) { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; }
+
+  /* ---- The time of the song ---- */
+  .sw-time { min-width: 0; padding-bottom: clamp(12px, 1.9cqh, 18px); }
+  .sw-read { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 34px; }
+  /* The note takes the room that is left and may wrap. It can never push the zone wider. */
+  .sw-read .note { display: flex; flex: 0 1 auto; gap: 7px; min-width: 0; font: 600 14px/1.25 var(--font-display); overflow-wrap: anywhere; }
+  .sw-read .note svg { margin-top: 2px; }
+  .sw-read .from { flex: none; margin-left: auto; color: var(--grey); font: 400 13px/1 var(--font-sans); white-space: nowrap; }
+  .sw-line { display: none; }
+
+  /* ---- The round is finished ---- */
+  .sw-end { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 clamp(46px, 3.3vw, 62px); }
+  .sw-end h1 { margin-left: -4px; font-size: clamp(64px, 11.5cqw, 150px); white-space: nowrap; }
+  .sw-end > p { max-width: 30em; margin-top: clamp(16px, 3cqh, 30px); font: 700 clamp(19px, 1.7vw, 26px)/1.25 var(--font-display); text-wrap: balance; }
+  .sw-end > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: clamp(18px, 3.4cqh, 34px); }
+  .sw-end .ctl { width: clamp(236px, 26cqw, 300px); }
+
+  /* ---- The row of controls: every control has one width, and the lines of the zones go on through it ---- */
+  .sw-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; border-top: 1px solid var(--ink); background: var(--paper); }
+  .sw-row > div { min-width: 0; padding: 8px 12px 12px; }
+  /* On the same pixel as the lines of the zones above. */
+  .sw-row > div:first-child { border-right: 1px solid var(--ink); }
+  .sw-row > div:last-child { border-left: 1px solid var(--ink); }
+  .sw-row .caption { margin-bottom: 6px; }
+  .sw-row .ctl { width: var(--w); }
+  .sw-mid { display: flex; justify-content: space-between; gap: 8px 24px; }
+  .sw-set { display: flex; gap: 8px; }
+
+  /* ---- The sheet of the first use ---- */
+  .sw-how li { display: grid; grid-template-columns: 34px 1fr; align-items: center; column-gap: 12px; font: 400 14px/1.4 var(--font-sans); }
+  .sw-how li b { display: block; margin: 0; font: 700 16px/1.2 var(--font-display); font-stretch: 100%; }
+
+  /* ---- 1,024 to 1,279 px: the row takes two lines, and the record gets what the text leaves ---- */
+  @media (max-width: 1279px) {
+    .sw-in, .sw-in.wide { --px: 28px; }
+    .sw-spread { --D: clamp(240px, min(100cqh - 164px, 54cqw, 100cqw - 353px), 760px); column-gap: 22px; }
+    .sw-text .ruled { --label: 54px; }
+    .sw-mid { flex-wrap: wrap; }
+  }
+  /* Remove and Keep stand on the lower line. Their lines go down over both. */
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    .sw-row > div:first-child, .sw-row > div:last-child { display: flex; flex-direction: column; justify-content: flex-end; }
+  }
+
+  /* ---- One column: a narrow window, and the phone ---- */
+  @media (max-width: 1023px) {
+    .sw-in, .sw-in.wide { --px: 16px; grid-template-rows: minmax(0, 1fr) auto auto; }
+    .sw-spread { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-top: 12px; }
+    .sw-text { flex: none; height: auto; }
+    .sw-text h1 { margin-top: 10px; font-size: 44px; }
+    .sw-by { margin: 8px 0 0; font-size: 20px; }
+    .sw-more { display: none; }
+    /* As big as the room allows, and never wider than the screen. */
+    .sw-disc { display: grid; flex: 1; place-items: center; min-height: 0; container-type: size; }
+    .sw-spot { width: min(100cqh, 100cqw); height: min(100cqh, 100cqw); }
+    .sw-line { display: grid; gap: 4px; padding: 12px 0 8px; font: 600 15px/1.25 var(--font-display); overflow-wrap: anywhere; }
+    .sw-line > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--grey); font: 400 13px/1.3 var(--font-sans); }
+    .sw-line b { color: var(--ink); font-weight: 600; }
+    .sw-read .from { display: none; }
+    /* A low screen: the texts give way, so the record stays big enough to throw. See fit() in SwipeText.tsx. */
+    [data-slim~='facts'] .sw-line { padding-top: 8px; }
+    [data-slim~='facts'] .sw-line > p { display: flex; min-width: 0; white-space: pre; }
+    [data-slim~='facts'] .sw-line > p > :first-child { overflow: hidden; text-overflow: ellipsis; }
+    [data-slim~='facts'] .sw-line > p > :last-child { flex: none; }
+    [data-slim~='also'] .sw-line > div { display: none; }
+    [data-slim~='title'] h1 { display: -webkit-box; overflow: hidden; line-height: 1; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+    [data-slim~='title'] .sw-by { overflow: hidden; margin-top: 4px; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+    [data-slim~='tag'] .sw-tag { display: none; }
+
+    .sw-end { padding: 0 16px; }
+    .sw-end h1 { margin-left: -2px; font-size: clamp(44px, 15cqw, 96px); white-space: normal; }
+    .sw-end > div { align-self: stretch; }
+    .sw-end .ctl { width: 100%; max-width: 420px; }
+
+    .sw-row { grid-template-columns: var(--h) minmax(0, 1fr) var(--h) minmax(0, 1fr); gap: 8px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
+    .sw-row > div, .sw-mid > .sw-set, .sw-mid > .sw-set > div { display: contents; }
+    .sw-row .caption, .sw-row .key { display: none; }
+    .sw-row .ctl { justify-content: center; order: 1; width: 100%; padding: 0; }
+    .sw-sound { grid-column: 1 / -1; order: 0; }
+    .sw-sound > .sw-set { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    /* Undo, Remove, Later, Keep. */
+    .sw-mid > .sw-set > div .ctl { order: 1; }
+    .sw-row > div:first-child > .ctl { order: 2; }
+    .sw-mid > .sw-set > div + div .ctl { order: 3; }
+    .sw-row > div:last-child > .ctl { order: 4; }
   }
 }

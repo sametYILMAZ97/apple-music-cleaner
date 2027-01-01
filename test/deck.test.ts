@@ -63,3 +63,23 @@ test('replay: later goes to the end, undo works back to the start', () => {
   }
   assert.deepEqual(steps, ['A', 'CA', 'AC', 'CA', 'BCA', 'ABC'])
 })
+
+test('replay: the marks of the ruler, and the thrown songs in the order they were thrown', () => {
+  const rows: DecisionRow[] = []
+  const add = (songId: string, decision: DecisionRow['decision'], undoes: number | null = null) => rows.push({ id: rows.length + 1, songId, decision, undoes })
+  const round = () => replay(['A', 'B', 'C', 'D'], rows)
+  const ruler = () => round().marks.map((m) => m[0]).join('')
+
+  assert.equal(ruler(), '')
+  add('A', 'later')
+  add('B', 'remove')
+  // "Later" has no mark.
+  assert.deepEqual([ruler(), round().queue[0]], ['r', 'C'])
+  add('C', 'keep')
+  add('D', 'remove')
+  add('A', 'remove')
+  // The "later" song comes last, so the marks before it stay where they are. The heap gets the songs in the order they fell.
+  assert.deepEqual([ruler(), round().removedIds, round().keptIds], ['rkrr', ['B', 'D', 'A'], ['C']])
+  add('-', 'undo', round().lastRow!.id)
+  assert.deepEqual([ruler(), round().removedIds, round().removed], ['rkr', ['B', 'D'], 2])
+})

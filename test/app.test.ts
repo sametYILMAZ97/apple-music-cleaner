@@ -8,12 +8,12 @@ import { test, type TestContext } from 'node:test'
 import { createApp, type HomeView, type ReviewView, type RunView, type SessionView } from '../server/app.ts'
 import { createClips } from '../server/clips.ts'
 import { openStore } from '../server/db.ts'
-import { FakeBridge, MusicError, type Song } from '../server/music.ts'
+import { FakeBridge, MusicError, type Place, type Song } from '../server/music.ts'
 
 const songs: Song[] = Array.from({ length: 10 }, (_, i) => ({
   id: `S${i}`, title: `Title ${i}`, artist: 'A', album: '', durationSec: 200, year: 0, genre: '', starred: true, cloudStatus: 'subscription',
 }))
-const noClips = { want() {}, get: async () => undefined }
+const noClips = { want() {}, onColour() {}, get: async () => undefined }
 
 async function start(t: TestContext, path = ':memory:', bridge = new FakeBridge(songs), recheckMs?: number) {
   const store = openStore(path)
@@ -35,7 +35,7 @@ async function start(t: TestContext, path = ':memory:', bridge = new FakeBridge(
   }
   const status = (headers: Record<string, string>) =>
     new Promise<number>((resolve) => request({ port, host: '127.0.0.1', path: '/api/home', headers }, (r) => resolve(r.resume().statusCode!)).end())
-  return { call, status, stop, bridge, app }
+  return { call, status, stop, bridge, app, store }
 }
 type Call = Awaited<ReturnType<typeof start>>['call']
 const undo = async (call: Call) => call('undo', { songId: (await call('session')).body.last?.songId })
@@ -367,6 +367,9 @@ test('the phone can swipe and undo, but never delete', async (t) => {
     ['run', { songIds: ['S0'], real: true }], ['run'], ['run/continue', {}], ['run/cancel', {}], ['run/stop', {}],
     ['review'], ['review', { songId: 'S0', remove: true }], ['settings', { realDeletion: true }], ['phone', { on: false }], ['refresh', { acceptSmaller: true }],
   ]
+  // What the phone may ask besides swiping only reads.
+  assert.deepEqual((await phone<{ songs: number }>('count', {})).body, { songs: 9 })
+  assert.deepEqual((await phone<{ place: Place | null }>('music', { action: 'position' })).body, { place: null })
   for (const [path, body] of forbidden) {
     // Pretending to be the Mac does not help either.
     for (const headers of [{} as Record<string, string>, { 'x-device': 'mac', 'x-forwarded-for': '127.0.0.1' }]) {
@@ -415,7 +418,171 @@ test('previews: Turkey first, then the US, cached for good, failures are not cac
   while (!store.clip('S1')) await new Promise((r) => setTimeout(r, 2))
 
   assert.deepEqual(asked, ['tr', 'tr', 'us', 'tr', 'us'])
-  assert.deepEqual({ ...store.clip('S0') }, { status: 'match', previewUrl: 'p', artworkUrl: 'x/600x600bb.jpg', catalogId: 7, link: null })
+  assert.deepEqual({ ...store.clip('S0') }, { status: 'match', previewUrl: 'p', artworkUrl: 'x/600x600bb.jpg', catalogId: 7, link: null, colour: null })
   assert.equal((await clips.get(songs[1]))?.status, 'none')
   assert.equal(asked.length, 5)
+})
+
+const cover = (n: number) => ({ status: 'match' as const, previewUrl: null, artworkUrl: `cover-${n}`, catalogId: n, link: null })
+
+test('the round as the pages draw it: the marks of the ruler, the heap, the kept records and the next song', async (t) => {
+  const { call, store, bridge, app } = await start(t)
+  store.saveClip('S1', cover(1))
+  store.saveColour('S1', '#aabbcc')
+  store.saveClip('S3', cover(3))
+  await call('session', { size: 5 })
+  await call('decide', { songId: 'S0', decision: 'later' })
+  await call('decide', { songId: 'S1', decision: 'remove' })
+  await call('decide', { songId: 'S2', decision: 'keep' })
+  await call('decide', { songId: 'S3', decision: 'remove' })
+  let { body } = await undo(call)
+
+  // S0 waits among the songs to come. The first place without a mark is the card on top.
+  const marks = ['remove', 'keep', null, null, null]
+  assert.deepEqual([body.marks, queue(body), body.removedIds], [marks, 'S3 S4 S0', ['S1']])
+  assert.deepEqual(body.removedDiscs, [{ id: 'S1', artworkUrl: 'cover-1', colour: '#aabbcc' }])
+  assert.deepEqual(body.keptDiscs, [{ id: 'S2', artworkUrl: null, colour: null }])
+
+  let home = (await call<HomeView>('home')).body
+  assert.deepEqual(home.session, { total: 5, done: 2, removed: 1, marks, next: { id: 'S3', title: 'Title 3', artist: 'A', artworkUrl: 'cover-3', colour: null } })
+  assert.deepEqual([home.markedIds, home.markedDiscs], [['S1'], body.removedDiscs])
+
+  // An open song that left the library has no place on the ruler. What was decided stays.
+  bridge.songs = songs.filter((s) => s.id !== 'S4')
+  await app.refresh()
+  ;({ body } = await call('session'))
+  assert.deepEqual([body.marks, body.total], [marks.slice(0, 4), 4])
+
+  // A new round starts with an empty heap. The start page still shows every marked song.
+  ;({ body } = await call('session', { size: 2 }))
+  assert.deepEqual([body.marks, body.removedIds, body.removedDiscs, body.keptDiscs], [[null, null], [], [], []])
+  home = (await call<HomeView>('home')).body
+  assert.deepEqual([home.markedIds, home.session?.next.id], [['S1'], 'S0'])
+  // A finished round is not an open round.
+  await call('decide', { songId: 'S0', decision: 'keep' })
+  await call('decide', { songId: 'S3', decision: 'keep' })
+  assert.equal((await call<HomeView>('home')).body.session, null)
+})
+
+test('the other versions of a card come with their covers', async (t) => {
+  const { call, store } = await start(t, ':memory:', new FakeBridge([...songs, { ...songs[0], id: 'LIVE', title: 'Title 0 (feat. B)' }]))
+  store.saveClip('LIVE', cover(7))
+  store.saveColour('LIVE', null)
+  const [card, other] = (await call('session', { size: 2 })).body.queue
+  assert.deepEqual(card.related.map((r) => [r.id, r.title, r.clip]), [['LIVE', 'Title 0 (feat. B)', { ...cover(7), colour: null }]])
+  // Not looked up yet: no cover, and the page shows the row without one.
+  assert.deepEqual(other.related, [])
+  store.saveClip('S0', cover(0))
+  assert.equal((await call('session')).body.queue.find((c) => c.id === 'LIVE'), undefined)
+})
+
+test('a choice is counted before a round starts with it', async (t) => {
+  const library = songs.map((s, i) => ({ ...s, artist: i < 3 ? 'B' : 'A', genre: i % 2 ? 'Pop' : 'Rock', title: i === 9 ? 'Title 0' : s.title }))
+  const { call } = await start(t, ':memory:', new FakeBridge(library))
+  const count = async (choice: object) => (await call<{ songs: number }>('count', choice)).body.songs
+
+  assert.deepEqual([await count({}), await count({ artist: 'B' }), await count({ genre: 'Pop' }), await count({ artist: 'B', genre: 'Pop' })], [10, 3, 5, 1])
+  // S0 and S9 have one title and two artists.
+  assert.deepEqual([await count({ sameTitle: true }), await count({ artist: 'Nobody' }), await count({ group: 'kept' })], [2, 0, 0])
+  // Counting starts nothing.
+  assert.equal((await call('session')).status, 404)
+
+  // The count is the same list a round would get.
+  await call('session', { size: 2, artist: 'B' })
+  await call('decide', { songId: 'S0', decision: 'keep' })
+  await call('decide', { songId: 'S1', decision: 'remove' })
+  assert.deepEqual([await count({ artist: 'B' }), await count({ group: 'kept' }), await count({})], [1, 1, 8])
+  assert.equal(queue((await call('session', { artist: 'B' })).body), 'S2')
+})
+
+test('the place in Music: only for a song this app started there, and Music is asked once a second at most', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+  const { call, bridge } = await start(t)
+  let asks = 0
+  const position = bridge.position.bind(bridge)
+  bridge.position = () => (asks++, position())
+  const place = async (ask: Call = call) => (await ask<{ place: Place | null }>('music', { action: 'position' })).body.place
+
+  // Nothing was started here, so Music is not even asked.
+  assert.deepEqual([await place(), asks], [null, 0])
+  await call('music', { action: 'play', songId: 'S0' })
+  assert.deepEqual(await place(), { songId: 'S0', seconds: 66, length: 200, playing: true })
+
+  // Too soon for a new question, also from the other device: the last answer again.
+  t.mock.timers.tick(500)
+  const { phone } = await pair(call)
+  assert.deepEqual([(await place())?.seconds, (await place(phone))?.seconds, asks], [66, 66, 1])
+  t.mock.timers.tick(500)
+  assert.deepEqual([(await place())?.seconds, asks], [67, 2])
+
+  // A slow answer is waited for: no second question while one is open.
+  t.mock.timers.tick(1000)
+  let answer = () => {}
+  const quick = bridge.position
+  bridge.position = async () => (asks++, await new Promise<void>((r) => (answer = r)), position())
+  const first = place()
+  while (asks < 3) await new Promise((r) => setImmediate(r))
+  t.mock.timers.tick(3000)
+  const second = place()
+  await call('home')
+  answer()
+  assert.deepEqual([(await first)?.seconds, (await second)?.seconds, asks], [71, 71, 3])
+  bridge.position = quick
+
+  // 15 s forward and a pause show at once.
+  await call('music', { action: 'skip' })
+  assert.equal((await place())?.seconds, 86)
+  await call('music', { action: 'toggle' })
+  t.mock.timers.tick(5000)
+  assert.deepEqual(await place(), { songId: 'S0', seconds: 86, length: 200, playing: false })
+
+  // Music plays another song than the one the app started: its place is not the place of my song.
+  await bridge.play('S1', 0)
+  t.mock.timers.tick(1000)
+  assert.equal(await place(), null)
+  // After that, and after the end of a song, Music is left alone.
+  asks = 0
+  t.mock.timers.tick(1000)
+  assert.deepEqual([await place(), asks], [null, 0])
+  await call('music', { action: 'play', songId: 'S2', percent: 0 })
+  t.mock.timers.tick(199_000)
+  assert.equal((await place())?.seconds, 199)
+  t.mock.timers.tick(2000)
+  assert.deepEqual([await place(), asks], [null, 2])
+  t.mock.timers.tick(2000)
+  assert.deepEqual([await place(), asks], [null, 2])
+
+  // Pause from the app ends it too. A failed question is an error, not a place.
+  await call('music', { action: 'play', songId: 'S3' })
+  bridge.position = async () => { throw new MusicError('Music did not answer in time.') }
+  assert.equal((await call('music', { action: 'position' })).status, 502)
+  await call('music', { action: 'pause' })
+  assert.equal(await place(), null)
+})
+
+test('a deletion never asks Music for the place of a song', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cleaner-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const { call, bridge } = await start(t, join(dir, 'app.db'))
+  let asks = 0
+  const position = bridge.position.bind(bridge)
+  bridge.position = () => (asks++, position())
+  await call('session', { size: 3 })
+  await call('decide', { songId: 'S0', decision: 'remove' })
+  await call('settings', { realDeletion: true })
+
+  const find = bridge.find.bind(bridge)
+  let go = () => {}
+  const held = new Promise<void>((r) => (go = r))
+  bridge.find = async (id) => (await held, find(id))
+  // Released also when a check fails, or the run would wait forever.
+  t.after(go)
+  await call('run', { songIds: ['S0'], real: true })
+  // The swipe page on the phone can still play a song in the meantime.
+  assert.equal((await call('music', { action: 'play', songId: 'S1' })).status, 200)
+  assert.deepEqual((await call<{ place: Place | null }>('music', { action: 'position' })).body, { place: null })
+  assert.equal(asks, 0)
+  go()
+  assert.equal((await finished(call)).status, 'done')
+  assert.equal((await call<{ place: Place | null }>('music', { action: 'position' })).body.place?.songId, 'S1')
 })

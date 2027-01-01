@@ -1,21 +1,34 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { pngPixels, songColour } from './colour.ts'
 import type { Clip, Store } from './db.ts'
 import { bareTitle, pickMatch, type SearchResult } from './match.ts'
 import type { Song } from './music.ts'
 
-const NOT_FOUND: Clip = { status: 'none', previewUrl: null, artworkUrl: null, catalogId: null, link: null }
+type Found = Omit<Clip, 'colour'>
+const NOT_FOUND: Found = { status: 'none', previewUrl: null, artworkUrl: null, catalogId: null, link: null }
+
+/** A very small copy of the cover is enough for its colour. Only the cover server of Apple is asked. */
+function smallCover(artworkUrl: string | null): URL | undefined {
+  const small = artworkUrl?.replace(/\/\d+x\d+bb\.\w+$/, '/16x16bb.png')
+  if (!small || small === artworkUrl || !URL.canParse(small)) return undefined
+  const url = new URL(small)
+  return url.protocol === 'https:' && url.hostname.endsWith('.mzstatic.com') ? url : undefined
+}
 
 export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 3100, retryMs = 30_000 } = {}) {
   let wanted: Song[] = []
   let running = false
   let resting = false
+  /** The cover server had trouble. No colours before this time. */
+  let coloursFrom = 0
   let waiters: (() => void)[] = []
+  let coloured: (songId: string) => void = () => {}
   const wake = () => {
     waiters.forEach((w) => w())
     waiters = []
   }
 
-  async function search(song: Song, country: string): Promise<Clip | undefined> {
+  async function search(song: Song, country: string): Promise<Found | undefined> {
     const url = new URL('https://itunes.apple.com/search')
     url.search = String(
       new URLSearchParams({ term: `${bareTitle(song.title)} ${song.artist}`, country, media: 'music', entity: 'song', limit: '25' }),
@@ -34,19 +47,55 @@ export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 31
     }
   }
 
-  /** One request at a time, with a gap after each. Failures are retried later and never cached. */
+  /**
+   * The colour of a cover, worked out here: the page may not read the pixels of a picture from another server.
+   * Null: it has none. Undefined: the cover server has trouble. That must not stop the previews, so only the colours wait.
+   */
+  async function colour(artworkUrl: string | null): Promise<string | null | undefined> {
+    const url = smallCover(artworkUrl)
+    if (!url) return null
+    try {
+      // Short: the preview waits for this.
+      const res = await fetch(url, { signal: AbortSignal.timeout(3000) })
+      // The server has no such picture. Asking again would not help.
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) return null
+      if (!res.ok) throw new Error(`The cover server answered ${res.status}`)
+      const file = new Uint8Array(await res.arrayBuffer())
+      const pixels = file.length < 100_000 ? pngPixels(file) : undefined
+      return pixels ? songColour(pixels) : null
+    } catch (err) {
+      console.warn(`Cover colours paused: ${err instanceof Error ? err.message : err}`)
+      coloursFrom = Date.now() + retryMs
+      return undefined
+    }
+  }
+
+  /** One request at a time, with a gap after each search. Failures are retried later and never cached. */
   async function run() {
     if (running) return
     running = true
     let failures = 0
-    for (let song; (song = wanted.find((s) => !store.clip(s.id))); ) {
+    const next = () => wanted.find((s) => !store.clip(s.id) || (Date.now() >= coloursFrom && store.colourMissing(s.id)))
+    for (let song; (song = next()); ) {
+      const known = store.clip(song.id)
+      if (known) {
+        // A clip from before the app knew colours. The cover server has no limit like the search, so no gap.
+        const found = await colour(known.artworkUrl)
+        if (found !== undefined) store.saveColour(song.id, found)
+        if (found) coloured(song.id)
+        continue
+      }
       try {
         let clip = await search(song, 'tr')
         if (!clip) {
           await sleep(gapMs)
           clip = await search(song, 'us')
         }
+        // Both are saved together, so a page that waits for the clip gets its colour too.
+        // While the cover server has trouble, the preview does not wait for it. The colour comes later.
+        const found = Date.now() < coloursFrom ? undefined : await colour((clip ?? NOT_FOUND).artworkUrl)
         store.saveClip(song.id, clip ?? NOT_FOUND)
+        if (found !== undefined) store.saveColour(song.id, found)
         failures = 0
         wake()
         await sleep(gapMs)
@@ -62,6 +111,10 @@ export function createClips(store: Store, { fetch = globalThis.fetch, gapMs = 31
   }
 
   return {
+    /** Calls back when a song that already had its clip gets its colour. */
+    onColour(callback: (songId: string) => void) {
+      coloured = callback
+    },
     /** Looks these songs up in this order. Replaces the earlier list. */
     want(songs: Song[]) {
       wanted = songs

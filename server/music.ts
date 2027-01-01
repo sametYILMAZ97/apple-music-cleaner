@@ -13,6 +13,9 @@ export type Song = {
   cloudStatus: string
 }
 
+/** Where the player of Music is. `seconds` is the place in the song, `length` the length that Music knows. */
+export type Place = { songId: string; seconds: number; length: number; playing: boolean }
+
 /** The only door to the Music app. */
 export interface MusicBridge {
   readLibrary(): Promise<Song[]>
@@ -27,6 +30,8 @@ export interface MusicBridge {
   pause(): Promise<void>
   toggle(): Promise<void>
   skip(seconds: number): Promise<void>
+  /** Only reads. Null when nothing plays: the song ended, or Music is closed. */
+  position(): Promise<Place | null>
 }
 
 export class MusicError extends Error {
@@ -121,6 +126,10 @@ export class OsascriptBridge implements MusicBridge {
   async skip(seconds: number) {
     await this.#run('player.applescript', ['skip', String(seconds)])
   }
+  async position() {
+    // Short: the page asks every second, and an old answer is worth nothing.
+    return JSON.parse(await this.#run('player-position.js', [], undefined, 5000)) as Place | null
+  }
 
   /** Values go in as arguments, never as script text. */
   #run(script: string, args: string[], signal?: AbortSignal, timeout = 60_000): Promise<string> {
@@ -143,8 +152,18 @@ export class OsascriptBridge implements MusicBridge {
 export class FakeBridge implements MusicBridge {
   songs: Song[]
   played: string[] = []
+  /** The invented player: where the song was at the time `since`. It runs with the clock, like a real one. */
+  #now: { song: Song; seconds: number; since: number; playing: boolean } | null = null
   constructor(songs: Song[]) {
     this.songs = songs
+  }
+  #seconds() {
+    const now = this.#now
+    return now ? now.seconds + (now.playing ? (Date.now() - now.since) / 1000 : 0) : 0
+  }
+  /** Keeps the place and starts to count from now. */
+  #set(change: { seconds?: number; playing?: boolean }) {
+    if (this.#now) this.#now = { ...this.#now, seconds: this.#seconds(), since: Date.now(), ...change }
   }
   async readLibrary() {
     return structuredClone(this.songs)
@@ -163,14 +182,25 @@ export class FakeBridge implements MusicBridge {
   }
   async play(id: string, startPercent: number) {
     this.played.push(`${id}@${startPercent}`)
+    const song = this.songs.find((s) => s.id === id)
+    this.#now = song ? { song, seconds: (song.durationSec * startPercent) / 100, since: Date.now(), playing: true } : null
   }
   async pause() {
     this.played.push('pause')
+    this.#set({ playing: false })
   }
   async toggle() {
     this.played.push('toggle')
+    this.#set({ playing: !this.#now?.playing })
   }
   async skip(seconds: number) {
     this.played.push(`skip ${seconds}`)
+    this.#set({ seconds: this.#seconds() + seconds })
+  }
+  async position() {
+    const now = this.#now
+    // Music stops at the end of the one song it was asked to play.
+    if (!now || this.#seconds() >= now.song.durationSec) return (this.#now = null)
+    return { songId: now.song.id, seconds: this.#seconds(), length: now.song.durationSec, playing: now.playing }
   }
 }
